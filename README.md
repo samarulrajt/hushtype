@@ -80,3 +80,17 @@ cargo run --release                                            # tray app
 ```
 
 `vendor/whisper-rs-sys` is whisper-rs-sys 0.15.0 with one fix: its build script checked the build machine's OS instead of the target's, which broke cross-compiling.
+
+## Netflix subtitles in your language (Chrome extension)
+
+The `extension/` folder is a Chrome extension. When a title plays on Netflix, it takes the
+subtitle file Netflix already sends to the browser. If Netflix has your language, it uses that
+directly. Otherwise the Hushtype app translates the lines offline, ahead of the playback
+position. Each line then appears exactly on time, with no listening delay.
+
+1. Keep Hushtype running (it does the translating; nothing leaves the computer).
+2. Chrome → `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the `extension` folder.
+3. Click the extension's icon and choose a language, then play something on Netflix.
+
+The app serves translations on `127.0.0.1:47321`, and only to the extension: web pages and other hosts get 403.
+Tests: `node extension/test.js`.

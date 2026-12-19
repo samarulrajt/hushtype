@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 290px; margin: 0; padding: 16px; font: 13px -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d1d1f; }
+  h1 { font-size: 15px; margin: 0 0 12px; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; }
+  select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid #c7c7cc; }
+  .status { margin-top: 14px; padding: 8px 10px; border-radius: 8px; background: #f2f2f7; line-height: 1.4; }
+  .status.bad { background: #fde8e8; color: #8a1c1c; }
+  .help { color: #6e6e73; font-size: 12px; margin-top: 10px; line-height: 1.4; }
+</style>
+</head>
+<body>
+  <h1>Hushtype Subtitles</h1>
+  <label>Subtitles on <input type="checkbox" id="enabled"></label>
+  <label>Show subtitles in <select id="lang"></select></label>
+  <label>Everyday spoken style <input type="checkbox" id="spoken"></label>
+  <label>Also show the original line <input type="checkbox" id="showOriginal"></label>
+  <div class="status" id="status">Checking the Hushtype app…</div>
+  <div class="help">Play anything on Netflix. If Netflix has subtitles in your language they're used as they are; otherwise Hushtype translates them on this computer, ahead of the film, so each line appears exactly on time.</div>
+  <script src="subtitles.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

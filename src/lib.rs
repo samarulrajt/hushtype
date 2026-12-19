@@ -9,5 +9,6 @@ pub mod models;
 pub mod paste;
 pub mod pillview;
 pub mod segmenter;
+pub mod spoken;
 pub mod text;
 pub mod translate;

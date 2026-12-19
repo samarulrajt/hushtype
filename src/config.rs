@@ -34,6 +34,8 @@ pub struct Config {
     pub subtitle_draft_model: String,
     /// Language subtitles are shown in: "en", "original" (as spoken), or a translate::LANGUAGES code.
     pub subtitle_language: String,
+    /// Translated subtitles in everyday spoken style (as with friends) instead of formal written style.
+    pub subtitle_spoken: bool,
 }
 
 impl Default for Config {
@@ -52,6 +54,7 @@ impl Default for Config {
             subtitle_draft_model: "base".into(),
             subtitles_hotkey: "Ctrl+Shift+S".into(),
             subtitle_language: "en".into(),
+            subtitle_spoken: true,
         }
     }
 }

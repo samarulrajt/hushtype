@@ -59,6 +59,7 @@ fn start_translator(lang: &str, send: &impl Fn(SubMsg)) -> Result<(mpsc::Sender<
     let (job_tx, job_rx) = mpsc::channel::<String>();
     let (out_tx, out_rx) = mpsc::channel::<String>();
     let lang = lang.to_string();
+    let spoken_style = config::Config::load().map(|c| c.subtitle_spoken).unwrap_or(true);
     std::thread::spawn(move || {
         while let Ok(mut line) = job_rx.recv() {
             // Behind (lines arrive faster than we translate): keep only the newest.
@@ -67,6 +68,7 @@ fn start_translator(lang: &str, send: &impl Fn(SubMsg)) -> Result<(mpsc::Sender<
             }
             match tr.translate(&line, &lang) {
                 Ok(t) if !t.is_empty() => {
+                    let t = if spoken_style { hushtype::spoken::spoken(&lang, &t) } else { t };
                     if out_tx.send(t).is_err() {
                         return;
                     }

@@ -2,6 +2,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+mod bridge;
 mod pill;
 mod subtitles;
 mod sysaudio;
@@ -170,6 +171,7 @@ fn main() {
                     .build()
                     .map_err(|e| eprintln!("tray: {e}"))
                     .ok();
+                bridge::start();
                 pill = pill::Pill::new(target).map_err(|e| eprintln!("pill: {e:#}")).ok();
                 if std::env::var_os("HUSHTYPE_DEMO").is_some() {
                     demo(proxy.clone(), level.clone());
