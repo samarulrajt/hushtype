@@ -27,3 +27,8 @@ whisper-rs = { version = "0.16", features = ["metal"] }
 [profile.release]
 opt-level = 3
 lto = "thin"
+
+# whisper-rs-sys 0.15.0 checks the build machine's OS instead of the target's,
+# which breaks cross-compiling (e.g. Windows .exe on a Mac). Patched copy; see vendor/whisper-rs-sys/build.rs target_os().
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

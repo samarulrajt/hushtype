@@ -9,7 +9,7 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 | Speech engine (whisper.cpp through whisper-rs) | Working. On a Mac M4, a 7.1 s clip transcribes in about 0.2–0.45 s. |
 | Text cleanup: removes "um"/"uh", spoken "new line" and "new paragraph", custom replacements, vocabulary casing, silence filtering | Working, unit-tested |
 | Tray app: global hotkey (hold or toggle), paste into the focused app, restore the clipboard | Builds and runs on macOS (0% CPU idle, about 290 MB RAM with the base.en model). **Hotkey and paste not yet tested by hand.** |
-| Windows build | GitHub Actions workflow in .github/workflows/windows.yml. **Not run yet.** |
+| Windows build | `scripts/build-windows.sh` cross-compiles `dist/hushtype.exe` on a Mac: 6.3 MB, no Visual C++ runtime needed, AVX2 CPUs (Intel 2013+, AMD 2015+). **Not yet run on a Windows PC.** The GitHub Actions workflow is blocked by an account billing lock. |
 | Installer, code signing, license keys, settings window | Not started |
 
 ## Use
@@ -35,4 +35,7 @@ cargo test --lib
 cargo run --release --example transcribe -- clip.wav base.en   # same pipeline on a WAV file
 VOCAB="Priya,Kubernetes" cargo run --release --example transcribe -- clip.wav
 cargo run --release                                            # tray app
+./scripts/build-windows.sh                                     # Windows .exe -> dist/
 ```
+
+`vendor/whisper-rs-sys` is whisper-rs-sys 0.15.0 with one fix: its build script checked the build machine's OS instead of the target's, which broke cross-compiling.
