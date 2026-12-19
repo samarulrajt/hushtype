@@ -9,6 +9,7 @@
   .line { max-width: 94%; text-align: center; background: rgba(0, 0, 0, 0.72); border-radius: 10px; padding: 6px 16px;
           text-shadow: 0 1px 2px #000; transition: opacity .5s; }
   .line.old { opacity: .75; font-size: 26px; }
+  .line.draft { color: #e8e8e8; font-style: italic; }
   .status { font: 500 16px -apple-system, "Segoe UI", system-ui, sans-serif; background: rgba(0, 0, 0, 0.6); color: #d6d9e0;
             border-radius: 999px; padding: 5px 14px; display: flex; align-items: center; gap: 8px; }
   .status i { width: 9px; height: 9px; border-radius: 50%; background: #3caa5a; display: inline-block; }
@@ -29,8 +30,21 @@ function setStatus(text, err, keep) {
   clearTimeout(statusTimer);
   if (!keep) statusTimer = setTimeout(() => st.classList.add('gone'), 4000);
 }
+let draftEl = null;
 window.hush = {
+  draft(text) {
+    if (!draftEl) {
+      [...lines.children].forEach((el) => el.classList.add('old'));
+      while (lines.children.length >= 2) lines.firstChild.remove();
+      draftEl = document.createElement('div'); draftEl.className = 'line draft';
+      lines.appendChild(draftEl);
+    }
+    draftEl.textContent = text;
+    st.classList.add('gone');
+  },
   line(text) {
+    if (draftEl) { draftEl.remove(); draftEl = null; }
+    if (!text) return;
     [...lines.children].forEach((el) => el.classList.add('old'));
     while (lines.children.length >= 2) lines.firstChild.remove();
     const d = document.createElement('div'); d.className = 'line'; d.textContent = text;

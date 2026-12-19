@@ -109,6 +109,10 @@
       </select>
     </div>
     <div class="row">
+      <div><div class="label">Movie subtitles in</div><div class="help" id="sub-lang-help">Whatever language the video speaks, subtitles appear in this one.</div></div>
+      <select id="subtitle_language" aria-label="Movie subtitles language"></select>
+    </div>
+    <div class="row">
       <div><div class="label">Show the recording bar</div><div class="help">The small bar at the bottom of the screen while you talk.</div></div>
       <label class="switch"><input type="checkbox" id="show_pill" aria-label="Show the recording bar"><span></span></label>
     </div>
@@ -172,7 +176,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const send = (o) => window.ipc.postMessage(JSON.stringify(o));
-let cfg = null, models = [], dirty = false, mac = false;
+let cfg = null, models = [], subLangs = [], dirty = false, mac = false;
 
 function markDirty() { dirty = true; status('Unsaved changes', ''); }
 function status(text, cls) { const s = $('status'); s.textContent = text; s.className = cls || ''; }
@@ -236,6 +240,12 @@ function render() {
   $('language').value = cfg.language || 'en';
   const englishOnly = (models.find((x) => x.id === cfg.model) || {}).english_only;
   $('lang-warn').textContent = englishOnly && cfg.language !== 'en' ? 'This model only understands English. Pick a "99 languages" model.' : '';
+  const sl = $('subtitle_language');
+  if (!sl.options.length) subLangs.forEach((l) => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name; sl.appendChild(o); });
+  sl.value = cfg.subtitle_language || 'en';
+  $('sub-lang-help').textContent = ['en', 'original'].includes(sl.value)
+    ? 'Whatever language the video speaks, subtitles appear in this one.'
+    : 'Uses the offline translator (1.6 GB download the first time). Lines appear about a second later than English.';
   $('show_pill').checked = !!cfg.show_pill;
   $('keep_history').checked = !!cfg.keep_history;
   const v = $('vocab'); v.innerHTML = '';
@@ -277,6 +287,7 @@ $('language').onchange = (e) => {
   markDirty(); render();
   if (note) status(note + ' Click Save.', '');
 };
+$('subtitle_language').onchange = (e) => { cfg.subtitle_language = e.target.value; markDirty(); render(); };
 $('show_pill').onchange = (e) => { cfg.show_pill = e.target.checked; markDirty(); };
 $('keep_history').onchange = (e) => { cfg.keep_history = e.target.checked; markDirty(); };
 function addWord() {
@@ -313,8 +324,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.hush = {
-  load(d) { cfg = d.config; models = d.models; mac = d.platform === 'macos'; dirty = false; status('', ''); render(); if (d.modelStatus) $('model-status').textContent = d.modelStatus; if (d.license) renderLicense(d.license); if (d.tab) showTab(d.tab); },
+  load(d) { cfg = d.config; models = d.models; subLangs = d.subtitleLanguages || []; mac = d.platform === 'macos'; dirty = false; status('', ''); render(); if (d.modelStatus) $('model-status').textContent = d.modelStatus; if (d.license) renderLicense(d.license); if (d.tab) showTab(d.tab); },
   license(l) { renderLicense(l); },
+  subtitleLanguage(code) { cfg.subtitle_language = code; render(); },
   tab(name) { showTab(name); },
   saved(r) { if (r.ok) { dirty = false; status('Saved. Changes are active now.', 'ok'); } else status(r.error, 'err'); if (r.config) { cfg = r.config; render(); } },
   model(text) { $('model-status').textContent = text; },

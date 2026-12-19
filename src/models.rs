@@ -10,17 +10,29 @@ pub struct Model {
     pub file: &'static str,
     /// Approximate download size, for display.
     pub size_mb: u32,
+    /// Download location when not the whisper.cpp model repository.
+    pub url: Option<&'static str>,
 }
+
+/// Silero speech detector (for live subtitles): tells speech from music and effects.
+pub const SPEECH_DETECTOR: Model = Model {
+    id: "silero-vad",
+    label: "Speech detector",
+    file: "ggml-silero-v5.1.2.bin",
+    size_mb: 1,
+    url: Some("https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"),
+};
 
 const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
 
 pub const CATALOG: &[Model] = &[
-    Model { id: "base.en", label: "Fast (English)", file: "ggml-base.en.bin", size_mb: 142 },
-    Model { id: "small.en", label: "Accurate (English)", file: "ggml-small.en.bin", size_mb: 466 },
-    Model { id: "small", label: "Accurate (99 languages)", file: "ggml-small.bin", size_mb: 466 },
-    Model { id: "large-v3-turbo-q5", label: "Best (99 languages)", file: "ggml-large-v3-turbo-q5_0.bin", size_mb: 547 },
-    Model { id: "medium-q5", label: "Medium (99 languages)", file: "ggml-medium-q5_0.bin", size_mb: 539 },
-    Model { id: "large-v3-q5", label: "Large (99 languages)", file: "ggml-large-v3-q5_0.bin", size_mb: 1081 },
+    Model { id: "base.en", label: "Fast (English)", file: "ggml-base.en.bin", size_mb: 142, url: None },
+    Model { id: "base", label: "Fast (99 languages)", file: "ggml-base.bin", size_mb: 142, url: None },
+    Model { id: "small.en", label: "Accurate (English)", file: "ggml-small.en.bin", size_mb: 466, url: None },
+    Model { id: "small", label: "Accurate (99 languages)", file: "ggml-small.bin", size_mb: 466, url: None },
+    Model { id: "large-v3-turbo-q5", label: "Best (99 languages)", file: "ggml-large-v3-turbo-q5_0.bin", size_mb: 547, url: None },
+    Model { id: "medium-q5", label: "Medium (99 languages)", file: "ggml-medium-q5_0.bin", size_mb: 539, url: None },
+    Model { id: "large-v3-q5", label: "Large (99 languages)", file: "ggml-large-v3-q5_0.bin", size_mb: 1081, url: None },
 ];
 
 pub fn find(id: &str) -> Option<&'static Model> {
@@ -38,7 +50,7 @@ pub fn ensure(dir: &Path, m: &Model, mut progress: impl FnMut(u64, u64)) -> Resu
         return Ok(dest);
     }
     std::fs::create_dir_all(dir)?;
-    let url = format!("{BASE_URL}{}", m.file);
+    let url = m.url.map(str::to_string).unwrap_or_else(|| format!("{BASE_URL}{}", m.file));
     let resp = ureq::get(&url).call().with_context(|| format!("Could not download the speech model from {url}"))?;
     let total: u64 = resp
         .headers()

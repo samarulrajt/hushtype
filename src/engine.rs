@@ -68,3 +68,17 @@ impl Engine {
         Ok(text.trim().to_string())
     }
 }
+
+/// Speech probability per 32 ms frame, from the Silero detector (see segmenter::SpeechScorer).
+pub fn speech_scorer(model: &Path) -> Result<crate::segmenter::SpeechScorer> {
+    use whisper_rs::{WhisperVadContext, WhisperVadContextParams};
+    let path = model.to_str().context("Model path is not valid UTF-8")?;
+    let mut p = WhisperVadContextParams::new();
+    p.set_n_threads(2);
+    p.set_use_gpu(false); // tiny model; keep the GPU for the speech models
+    let mut vad = WhisperVadContext::new(path, p).map_err(|e| anyhow::anyhow!("Could not load the speech detector: {e:?}"))?;
+    Ok(Box::new(move |audio: &[f32]| {
+        vad.detect_speech(audio).ok()?;
+        Some(vad.probabilities().to_vec())
+    }))
+}

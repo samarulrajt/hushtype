@@ -34,6 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAudioCaptureUsageDescription</key><string>Hushtype listens to what your computer plays to show live subtitles. Audio is processed on this Mac and never saved.</string>
   <key>NSMicrophoneUsageDescription</key><string>Hushtype listens only while you hold the dictation shortcut. Audio is processed on this Mac and never uploaded.</string>
 </dict>
 </plist>

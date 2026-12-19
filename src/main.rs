@@ -14,7 +14,7 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 #[derive(Debug, Clone)]
@@ -93,14 +93,43 @@ fn main() {
 
     let hotkeys = GlobalHotKeyManager::new().expect("hotkey system unavailable");
     let mut hotkey = register(&hotkeys, &cfg, None, &proxy);
+    // Second shortcut: live movie subtitles on/off.
+    let subs_hotkey: Option<HotKey> = match cfg.subtitles_hotkey.replace(' ', "").parse::<HotKey>() {
+        Ok(h) => match hotkeys.register(h) {
+            Ok(()) => {
+                eprintln!("subtitles shortcut {} ready", cfg.subtitles_hotkey);
+                Some(h)
+            }
+            Err(e) => {
+                eprintln!("subtitles shortcut {} unavailable: {e}", cfg.subtitles_hotkey);
+                None
+            }
+        },
+        Err(e) => {
+            eprintln!("subtitles shortcut {}: {e}", cfg.subtitles_hotkey);
+            None
+        }
+    };
 
+    let cfg_subs_key = cfg.subtitles_hotkey.clone();
     let status_item = MenuItem::new("Starting…", false, None);
     let hint_item = MenuItem::new(hint(&cfg), false, None);
     let setup_item = MenuItem::new("Setup and test…", true, None);
     let settings_item = MenuItem::new("Settings…", true, None);
-    let subs_item = MenuItem::new("Start movie subtitles", true, None);
+    let subs_label = move |on: bool| format!("{} movie subtitles ({})", if on { "Stop" } else { "Start" }, cfg_subs_key);
+    let subs_item = MenuItem::new(subs_label(false), true, None);
     let mut subs: Option<SubsRun> = None;
     let mut subs_runs: u64 = 0;
+    // "Subtitle language" submenu: (language code, its menu entry).
+    let lang_menu = Submenu::new("Subtitle language", true);
+    let lang_items: Vec<(String, CheckMenuItem)> = subtitle_languages()
+        .into_iter()
+        .map(|(code, name)| {
+            let item = CheckMenuItem::new(name, true, code == cfg.subtitle_language, None);
+            let _ = lang_menu.append(&item);
+            (code, item)
+        })
+        .collect();
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
     let mut lic = license::load();
     let license_item = MenuItem::new(lic.access(license::now()).label(), true, None);
@@ -127,6 +156,7 @@ fn main() {
                     &license_item,
                     &PredefinedMenuItem::separator(),
                     &subs_item,
+                    &lang_menu,
                     &PredefinedMenuItem::separator(),
                     &setup_item,
                     &settings_item,
@@ -201,6 +231,12 @@ fn main() {
                     p.redraw();
                 }
             }
+            Event::UserEvent(UserEvent::Hotkey(e)) if Some(e.id) == subs_hotkey.map(|h| h.id()) => {
+                eprintln!("subtitles shortcut {:?}", e.state);
+                if e.state == HotKeyState::Pressed {
+                    let _ = proxy.send_event(UserEvent::Menu(MenuEvent { id: subs_item.id().clone() }));
+                }
+            }
             Event::UserEvent(UserEvent::Hotkey(e)) => {
                 if Some(e.id) != hotkey.map(|h| h.id()) {
                     return;
@@ -237,9 +273,10 @@ fn main() {
                 if e.id == quit_item.id() {
                     quit = true;
                 } else if e.id == subs_item.id() {
+                    eprintln!("subtitles: toggle (running: {})", subs.as_ref().is_some_and(|r| !r.stop.load(Ordering::Relaxed)));
                     if let Some(run) = subs.take().filter(|r| !r.stop.load(Ordering::Relaxed)) {
                         run.stop.store(true, Ordering::Relaxed);
-                        subs_item.set_text("Start movie subtitles");
+                        subs_item.set_text(subs_label(false));
                     } else if !lic.access(license::now()).can_dictate() {
                         settings_tab = Some("license");
                         if settings_win.is_none() {
@@ -250,17 +287,33 @@ fn main() {
                             Ok(win) => {
                                 subs_runs += 1;
                                 let (id, stop) = (subs_runs, Arc::new(std::sync::atomic::AtomicBool::new(false)));
-                                let (p, st, model) = (proxy.clone(), stop.clone(), cfg.subtitle_model.clone());
+                                let (p, st, model, draft) = (proxy.clone(), stop.clone(), cfg.subtitle_model.clone(), cfg.subtitle_draft_model.clone());
+                                let lang = cfg.subtitle_language.clone();
                                 std::thread::spawn(move || {
-                                    subtitles::run(model, st, |m| {
+                                    subtitles::run(model, draft, lang, st, |m| {
                                         let _ = p.send_event(UserEvent::Sub(id, m));
                                     })
                                 });
                                 subs = Some(SubsRun { id, win, stop });
-                                subs_item.set_text("Stop movie subtitles");
+                                subs_item.set_text(subs_label(true));
                             }
                             Err(e) => eprintln!("subtitles window: {e:#}"),
                         }
+                    }
+                } else if let Some((code, _)) = lang_items.iter().find(|(_, i)| *i.id() == e.id) {
+                    let code = code.clone();
+                    for (c, i) in &lang_items {
+                        i.set_checked(*c == code);
+                    }
+                    if code != cfg.subtitle_language {
+                        cfg.subtitle_language = code;
+                        if let Err(e) = cfg.save() {
+                            eprintln!("save settings: {e:#}");
+                        }
+                        if let Some(w) = &settings_win {
+                            w.call("subtitleLanguage", &json!(cfg.subtitle_language));
+                        }
+                        restart_subtitles(&mut subs, &proxy, &subs_item);
                     }
                 } else if e.id == setup_item.id() {
                     match &setup_win {
@@ -363,7 +416,14 @@ fn main() {
                             return;
                         }
                         hint_item.set_text(hint(&new));
+                        let lang_changed = new.subtitle_language != cfg.subtitle_language;
                         cfg = new;
+                        for (c, i) in &lang_items {
+                            i.set_checked(*c == cfg.subtitle_language);
+                        }
+                        if lang_changed {
+                            restart_subtitles(&mut subs, &proxy, &subs_item);
+                        }
                         let _ = tx.send(Cmd::Reload);
                         w.call("saved", &json!({"ok": true, "config": cfg}));
                     }
@@ -388,21 +448,31 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Sub(id, m)) => {
                 let Some(run) = subs.as_ref().filter(|r| r.id == id) else { return };
+                eprintln!("subtitles: {m:?}");
                 match m {
                     subtitles::SubMsg::Line(t) => {
-                        if std::env::var_os("HUSHTYPE_SUBTITLES").is_some() {
+                        if std::env::var_os("HUSHTYPE_SUBTITLES").is_some() && !t.is_empty() {
                             eprintln!("subtitle: {t}");
                         }
                         run.win.call("line", &json!(t))
                     }
-                    subtitles::SubMsg::Status(t) => run.win.call("status", &json!({"text": t, "keep": t.contains('%') || t.starts_with("Loading")})),
+                    subtitles::SubMsg::Draft(t) => {
+                        if std::env::var_os("HUSHTYPE_SUBTITLES").is_some() {
+                            eprintln!("  draft: {t}");
+                        }
+                        run.win.call("draft", &json!(t))
+                    }
+                    subtitles::SubMsg::Status(t) => {
+                        let blocked = t.starts_with("Can't hear");
+                        run.win.call("status", &json!({"text": t, "error": blocked, "keep": blocked || t.contains('%') || t.starts_with("Loading")}))
+                    }
                     subtitles::SubMsg::Error(t) => {
                         if t.contains("Screen & System Audio Recording") {
                             sysaudio::open_permission_settings();
                         }
                         run.win.call("status", &json!({"text": t, "error": true, "keep": true}));
                         run.stop.store(true, Ordering::Relaxed);
-                        subs_item.set_text("Start movie subtitles");
+                        subs_item.set_text(subs_label(false));
                         let p = proxy.clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(Duration::from_secs(12));
@@ -497,6 +567,21 @@ fn open_settings(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, pro
     .ok()
 }
 
+/// Subtitle language choices for the menu and settings: (code, name).
+fn subtitle_languages() -> Vec<(String, String)> {
+    let mut v = vec![("en".to_string(), "English".to_string()), ("original".to_string(), "As spoken (no translation)".to_string())];
+    v.extend(hushtype::translate::LANGUAGES.iter().map(|(c, n)| (c.to_string(), n.to_string())));
+    v
+}
+
+/// If subtitles are on, stop them and start again (so a new language takes effect now).
+fn restart_subtitles(subs: &mut Option<SubsRun>, proxy: &EventLoopProxy<UserEvent>, subs_item: &MenuItem) {
+    if let Some(run) = subs.take().filter(|r| !r.stop.load(Ordering::Relaxed)) {
+        run.stop.store(true, Ordering::Relaxed);
+        let _ = proxy.send_event(UserEvent::Menu(MenuEvent { id: subs_item.id().clone() }));
+    }
+}
+
 /// Everything the settings page needs to draw itself.
 fn settings_payload(cfg: &Config, model_state: &serde_json::Value) -> serde_json::Value {
     let dir = config::models_dir().ok();
@@ -511,7 +596,8 @@ fn settings_payload(cfg: &Config, model_state: &serde_json::Value) -> serde_json
         })
         .collect();
     let platform = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
-    json!({"config": cfg, "models": models, "platform": platform, "modelStatus": model_state["text"]})
+    let langs: Vec<_> = subtitle_languages().into_iter().map(|(code, name)| json!({"code": code, "name": name})).collect();
+    json!({"config": cfg, "models": models, "subtitleLanguages": langs, "platform": platform, "modelStatus": model_state["text"]})
 }
 
 /// Bottom of the main screen, 80% wide: where TV subtitles sit.

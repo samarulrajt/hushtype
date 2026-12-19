@@ -18,8 +18,8 @@ fn main() -> anyhow::Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(250));
         for chunk in seg.push(&cap.take()) {
             let t = std::time::Instant::now();
-            let out = text::finish(&engine.translate(&chunk, None)?, &[]);
-            println!("[{:5.1}s] ({:.1}s audio, {:.2}s) {out}", t0.elapsed().as_secs_f32(), chunk.len() as f32 / 16000.0, t.elapsed().as_secs_f32());
+            let out = text::finish(&engine.translate(&chunk.audio, None)?, &[]);
+            println!("[{:5.1}s] ({:.1}s audio, {:.2}s) {out}", t0.elapsed().as_secs_f32(), chunk.audio.len() as f32 / 16000.0, t.elapsed().as_secs_f32());
         }
     }
     Ok(())

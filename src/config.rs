@@ -28,6 +28,12 @@ pub struct Config {
     pub keep_history: bool,
     /// Model used for live movie subtitles (needs one that can translate; "turbo" can't).
     pub subtitle_model: String,
+    /// Shortcut that turns live movie subtitles on and off.
+    pub subtitles_hotkey: String,
+    /// Fast model for draft text while people are still talking ("" = off).
+    pub subtitle_draft_model: String,
+    /// Language subtitles are shown in: "en", "original" (as spoken), or a translate::LANGUAGES code.
+    pub subtitle_language: String,
 }
 
 impl Default for Config {
@@ -43,6 +49,9 @@ impl Default for Config {
             setup_done: false,
             keep_history: true,
             subtitle_model: "medium-q5".into(),
+            subtitle_draft_model: "base".into(),
+            subtitles_hotkey: "Ctrl+Shift+S".into(),
+            subtitle_language: "en".into(),
         }
     }
 }

@@ -30,8 +30,9 @@ impl Recorder {
         Self::start_on(&device, config, level)
     }
 
-    /// Windows: record whatever the speakers are playing (WASAPI loopback), for live subtitles.
-    #[cfg(windows)]
+    /// Record whatever the speakers are playing, for live subtitles. Audio only, no screen.
+    /// Windows: WASAPI loopback. macOS 14.6+: Core Audio process tap ("System Audio Recording Only").
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn loopback(level: Arc<AtomicU32>) -> Result<Self> {
         let host = cpal::default_host();
         let device = host.default_output_device().context("No speakers or headphones found")?;

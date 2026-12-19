@@ -21,6 +21,9 @@ softbuffer = "0.4"
 tiny-skia = "0.11"
 fontdue = "0.9"
 wry = "0.58"
+candle-core = "0.9"
+candle-transformers = "0.9"
+tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm"] }
@@ -30,7 +33,6 @@ hound = "3.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
-screencapturekit = "12"
 objc2 = "0.6"
 
 [profile.release]

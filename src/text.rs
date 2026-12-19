@@ -213,6 +213,34 @@ fn tidy(s: &str) -> String {
 }
 
 /// Whisper's well-known outputs on silence or noise. Only discarded when the audio was quiet.
+/// Tidy a live-subtitle line: drop sound descriptions like "(dramatic music)" or "*beeping*"
+/// and dialogue dashes, keeping only what is said.
+pub fn subtitle_clean(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            '♪' | '♫' | '*' => {}
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let joined = out.split(" - ").collect::<Vec<_>>().join(" ");
+    let t = joined.trim().trim_start_matches(['-', ' ']).trim();
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Lines Whisper produces for music, effects or silence in live subtitles rather than speech.
+pub fn is_subtitle_noise(s: &str) -> bool {
+    let letters = s.chars().filter(|c| c.is_alphanumeric()).count();
+    letters < 2 || is_silence_hallucination(s) || {
+        let t = s.to_lowercase();
+        ["subtitles by", "subscribe", "amara.org", "thanks for watching"].iter().any(|p| t.contains(p))
+    }
+}
+
 pub fn is_silence_hallucination(s: &str) -> bool {
     let t = s.trim().trim_end_matches(['.', '!']).to_lowercase();
     t.is_empty()
@@ -225,6 +253,14 @@ pub fn is_silence_hallucination(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_lines_cleaned() {
+        assert_eq!(subtitle_clean("(dramatic music)"), "");
+        assert_eq!(subtitle_clean("(thunder rumbling) Shouldn't you be down there?"), "Shouldn't you be down there?");
+        assert_eq!(subtitle_clean("- You jerk, Tom. - Look, Celia."), "You jerk, Tom. Look, Celia.");
+        assert_eq!(subtitle_clean("♪ la la ♪"), "la la");
+    }
 
     #[test]
     fn repeated_sentences_dropped() {
