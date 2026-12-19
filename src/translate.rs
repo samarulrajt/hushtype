@@ -3,8 +3,8 @@
 
 use crate::models::Model;
 use anyhow::{Result, anyhow};
-use candle_core::{Device, Tensor};
-use candle_transformers::models::quantized_t5 as t5;
+use crate::t5;
+use candle_core::{D, Device, Tensor};
 use std::path::Path;
 use tokenizers::Tokenizer;
 
@@ -91,7 +91,9 @@ impl Translator {
         Ok(Self { model, tokenizer, config, device })
     }
 
-    /// Translate `text` into the language with code `to` (e.g. "ta").
+    /// Translate `text` into the language with code `to` (e.g. "ta"). About 0.4–0.6 s a line on
+    /// an M-series Mac. (Several lines in one batch measured slower on the CPU with this 4-bit
+    /// model, so lines go one at a time.)
     pub fn translate(&mut self, text: &str, to: &str) -> Result<String> {
         let text = text.trim();
         if text.is_empty() {
@@ -104,17 +106,16 @@ impl Translator {
             .get_ids()
             .to_vec();
         let input = Tensor::new(ids.as_slice(), &self.device)?.unsqueeze(0)?;
-        let encoded = self.model.encode(&input)?;
         let start = self.config.decoder_start_token_id.unwrap_or(self.config.pad_token_id) as u32;
         let mut out = vec![start];
         // Indian scripts take more tokens than English; stop runaway repetition well before.
         let max = ids.len() * 4 + 16;
         let result = (|| -> Result<()> {
-            for i in 0..max {
-                let next_in = if i == 0 { out.clone() } else { vec![*out.last().unwrap()] };
-                let dec = Tensor::new(next_in.as_slice(), &self.device)?.unsqueeze(0)?;
-                let logits = self.model.decode(&dec, &encoded)?.squeeze(0)?;
-                let next = logits.argmax(0)?.to_scalar::<u32>()?;
+            let encoded = self.model.encode(&input, None)?;
+            for _ in 0..max {
+                let dec = Tensor::new(&[*out.last().unwrap()], &self.device)?.unsqueeze(0)?;
+                let logits = self.model.decode(&dec, &encoded, None)?.squeeze(0)?;
+                let next = logits.argmax(D::Minus1)?.to_scalar::<u32>()?;
                 if next as usize == self.config.eos_token_id || looping(&out) {
                     break;
                 }

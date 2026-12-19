@@ -81,16 +81,28 @@ cargo run --release                                            # tray app
 
 `vendor/whisper-rs-sys` is whisper-rs-sys 0.15.0 with one fix: its build script checked the build machine's OS instead of the target's, which broke cross-compiling.
 
-## Netflix subtitles in your language (Chrome extension)
+## Subtitles in your language on any video site (Chrome extension)
 
-The `extension/` folder is a Chrome extension. When a title plays on Netflix, it takes the
-subtitle file Netflix already sends to the browser. If Netflix has your language, it uses that
-directly. Otherwise the Hushtype app translates the lines offline, ahead of the playback
-position. Each line then appears exactly on time, with no listening delay.
+The `extension/` folder is a Chrome extension. It works on YouTube, Netflix, Prime Video, Hotstar
+and any other site with a video player. It finds the subtitles the site already sends to the
+browser:
+- the site's list of subtitle tracks (Netflix, Prime Video);
+- the subtitle files the player downloads (WebVTT, SRT, TTML/DFXP, and YouTube's captions,
+  including automatic ones, which are grouped from single words into whole lines);
+- the player's text tracks;
+- on other sites, the subtitle text the player shows on the page.
+
+On YouTube it turns CC on by itself and shows whole translated lines by the video clock.
+
+If the site has your language, the extension uses it as it is. Otherwise the Hushtype app
+translates the lines offline, ahead of the playback position, into everyday spoken style
+(Tamil) or formal style. When the site's own subtitles are on, each translated line appears the
+moment the site shows that line, and the site's own subtitle is hidden.
 
 1. Keep Hushtype running (it does the translating; nothing leaves the computer).
 2. Chrome → `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the `extension` folder.
-3. Click the extension's icon and choose a language, then play something on Netflix.
+3. Click the extension's icon and choose a language. Play a video with the player's English
+   subtitles on (on YouTube, the extension turns CC on for you).
 
 The app serves translations on `127.0.0.1:47321`, and only to the extension: web pages and other hosts get 403.
 Tests: `node extension/test.js`.

@@ -16,10 +16,14 @@
   <h1>Hushtype Subtitles</h1>
   <label>Subtitles on <input type="checkbox" id="enabled"></label>
   <label>Show subtitles in <select id="lang"></select></label>
+  <label>Subtitles from <select id="source">
+    <option value="auto">Site's subtitles, else listen</option>
+    <option value="listen">Always listen to the audio</option>
+  </select></label>
   <label>Everyday spoken style <input type="checkbox" id="spoken"></label>
   <label>Also show the original line <input type="checkbox" id="showOriginal"></label>
   <div class="status" id="status">Checking the Hushtype app…</div>
-  <div class="help">Play anything on Netflix. If Netflix has subtitles in your language they're used as they are; otherwise Hushtype translates them on this computer, ahead of the film, so each line appears exactly on time.</div>
+  <div class="help">Play a video on any site (YouTube, Netflix, Prime Video, Hotstar…). When the site has subtitles, Hushtype translates them ahead of the video, so each line appears exactly on time. When it has none, Hushtype listens to the video and shows what's said, translated, as it's said. All on this computer, offline.</div>
   <script src="subtitles.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -25,6 +25,8 @@ candle-core = "0.9"
 candle-transformers = "0.9"
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 tiny_http = "0.12"
+candle-nn = "0.9"
+tracing = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm"] }

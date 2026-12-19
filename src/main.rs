@@ -292,7 +292,7 @@ fn main() {
                                 let (p, st, model, draft) = (proxy.clone(), stop.clone(), cfg.subtitle_model.clone(), cfg.subtitle_draft_model.clone());
                                 let lang = cfg.subtitle_language.clone();
                                 std::thread::spawn(move || {
-                                    subtitles::run(model, draft, lang, st, |m| {
+                                    subtitles::run(model, draft, lang, None, st, |m| {
                                         let _ = p.send_event(UserEvent::Sub(id, m));
                                     })
                                 });

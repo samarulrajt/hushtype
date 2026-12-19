@@ -55,8 +55,53 @@ function htParseTtml(src) {
   return cues;
 }
 
+// YouTube's caption format ("json3"). Captions people wrote come as whole lines; automatic
+// captions come word by word, so those words are grouped into lines at pauses and sentence ends.
+function htParseJson3(src) {
+  let d;
+  try { d = JSON.parse(src); } catch (e) { return []; }
+  const events = (d.events || []).filter((e) => Array.isArray(e.segs) && typeof e.tStartMs === 'number');
+  const byWord = events.some((e) => e.segs.some((x) => x.tOffsetMs > 0));
+  if (!byWord) {
+    return events
+      .map((e) => ({ start: e.tStartMs / 1000, end: (e.tStartMs + (e.dDurationMs || 2000)) / 1000, text: e.segs.map((x) => x.utf8 || '').join('').trim() }))
+      .filter((c) => c.text);
+  }
+  const words = [];
+  for (const e of events) {
+    if (e.aAppend) continue; // just a line break
+    for (const x of e.segs) {
+      const w = (x.utf8 || '').replace(/\s+/g, ' ').trim();
+      if (w) words.push({ t: (e.tStartMs + (x.tOffsetMs || 0)) / 1000, w });
+    }
+  }
+  words.sort((a, b) => a.t - b.t);
+  const cues = [];
+  let cur = null;
+  const flush = (next) => {
+    if (!cur) return;
+    const last = cur.words[cur.words.length - 1];
+    let end = Math.max(last.t + 1.2, cur.start + 1.5);
+    if (next !== undefined) end = Math.min(end, next);
+    cues.push({ start: cur.start, end, text: cur.words.map((x) => x.w).join(' ') });
+    cur = null;
+  };
+  for (const x of words) {
+    if (cur) {
+      const last = cur.words[cur.words.length - 1];
+      const n = cur.words.length;
+      if (x.t - last.t > 1.0 || n >= 14 || (n >= 4 && /[.?!]$/.test(last.w))) flush(x.t);
+    }
+    if (!cur) cur = { start: x.t, words: [] };
+    cur.words.push(x);
+  }
+  flush();
+  return cues;
+}
+
 function htParse(src) {
-  const cues = src.trimStart().startsWith('WEBVTT') ? htParseVtt(src) : htParseTtml(src);
+  const head = src.trimStart();
+  const cues = head.startsWith('{') ? htParseJson3(src) : head.startsWith('WEBVTT') || /^\d+\r?\n[\d:.,]+\s*-->/.test(head) ? htParseVtt(src) : htParseTtml(src);
   return cues.sort((a, b) => a.start - b.start);
 }
 
@@ -106,4 +151,4 @@ function htNextCue(cues, t) {
   return lo;
 }
 
-if (typeof module !== 'undefined') module.exports = { HT_LANGUAGES, htTime, htParse, htParseVtt, htParseTtml, htClean, htSegments, htCueAt, htNextCue };
+if (typeof module !== 'undefined') module.exports = { HT_LANGUAGES, htTime, htParse, htParseVtt, htParseTtml, htParseJson3, htClean, htSegments, htCueAt, htNextCue };

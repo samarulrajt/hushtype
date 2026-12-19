@@ -10,5 +10,6 @@ pub mod paste;
 pub mod pillview;
 pub mod segmenter;
 pub mod spoken;
+pub mod t5;
 pub mod text;
 pub mod translate;

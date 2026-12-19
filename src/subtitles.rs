@@ -50,31 +50,36 @@ fn fetch(m: &models::Model, what: &str, send: &impl Fn(SubMsg)) -> Result<std::p
     .map_err(|e| format!("{e:#}"))
 }
 
-/// Start the translator thread: English lines in, lines in `lang` out.
-fn start_translator(lang: &str, send: &impl Fn(SubMsg)) -> Result<(mpsc::Sender<String>, mpsc::Receiver<String>), String> {
-    let weights = fetch(&translate::MODEL, "translation", send)?;
-    let vocab = fetch(&translate::TOKENIZER, "translation vocabulary", send)?;
-    send(SubMsg::Status("Loading the translation model…".into()));
-    let mut tr = translate::Translator::load(&weights, &vocab).map_err(|e| format!("Could not load the translator: {e:#}"))?;
-    let (job_tx, job_rx) = mpsc::channel::<String>();
-    let (out_tx, out_rx) = mpsc::channel::<String>();
+/// Start the translator thread (using the app's one shared translator): English lines in,
+/// lines in `lang` out. Each job is (final, text): every final line is translated, in order;
+/// of the drafts only the newest, and only when no final line is waiting, so drafts never delay
+/// the real lines.
+fn start_translator(lang: &str, spoken_style: bool, send: &impl Fn(SubMsg)) -> Result<(mpsc::Sender<(bool, String)>, mpsc::Receiver<(bool, String)>), String> {
+    crate::bridge::ensure_translator(|s| send(SubMsg::Status(s.to_string())))?;
+    let (job_tx, job_rx) = mpsc::channel::<(bool, String)>();
+    let (out_tx, out_rx) = mpsc::channel::<(bool, String)>();
     let lang = lang.to_string();
-    let spoken_style = config::Config::load().map(|c| c.subtitle_spoken).unwrap_or(true);
     std::thread::spawn(move || {
-        while let Ok(mut line) = job_rx.recv() {
-            // Behind (lines arrive faster than we translate): keep only the newest.
-            while let Ok(newer) = job_rx.try_recv() {
-                line = newer;
+        while let Ok(first) = job_rx.recv() {
+            let mut jobs = vec![first];
+            while let Ok(more) = job_rx.try_recv() {
+                jobs.push(more);
             }
-            match tr.translate(&line, &lang) {
-                Ok(t) if !t.is_empty() => {
-                    let t = if spoken_style { hushtype::spoken::spoken(&lang, &t) } else { t };
-                    if out_tx.send(t).is_err() {
+            let finals: Vec<String> = jobs.iter().filter(|j| j.0).map(|j| j.1.clone()).collect();
+            // Far behind: only the last few final lines are worth showing.
+            let skip = finals.len().saturating_sub(2);
+            let mut todo: Vec<(bool, String)> = finals.into_iter().skip(skip).map(|t| (true, t)).collect();
+            if let Some(last) = jobs.last().filter(|j| !j.0) {
+                if todo.is_empty() {
+                    todo.push(last.clone());
+                }
+            }
+            for (is_final, line) in todo {
+                if let Some(t) = crate::bridge::translate_line(&line, &lang, spoken_style) {
+                    if (!t.is_empty() || is_final) && out_tx.send((is_final, t)).is_err() {
                         return;
                     }
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("translate: {e:#}"),
             }
         }
     });
@@ -86,22 +91,24 @@ const BLOCKED_AFTER_SECS: f32 = 8.0;
 
 /// Runs until `stop` is set. Must run on its own thread.
 /// `language` is what the subtitles are shown in: "en", "original", or a translate::LANGUAGES code.
-pub fn run(model_id: String, draft_id: String, language: String, stop: Arc<AtomicBool>, send: impl Fn(SubMsg)) {
+/// `spoken`: everyday spoken style for translations (None: the app's setting).
+pub fn run(model_id: String, draft_id: String, language: String, spoken: Option<bool>, stop: Arc<AtomicBool>, send: impl Fn(SubMsg)) {
     let accurate = match load(&model_id, "subtitle", &send) {
         Ok(e) => e,
         Err(e) => return send(SubMsg::Error(e)),
     };
     let translated = translate::language_name(&language).is_some();
     let translator = if translated {
-        match start_translator(&language, &send) {
+        let spoken = spoken.unwrap_or_else(|| config::Config::load().map(|c| c.subtitle_spoken).unwrap_or(true));
+        match start_translator(&language, spoken, &send) {
             Ok(t) => Some(t),
             Err(e) => return send(SubMsg::Error(e)),
         }
     } else {
         None
     };
-    // Drafts are English, which would flash before each translated line: only when not translating.
-    let fast = if draft_id.is_empty() || translated { None } else { load(&draft_id, "fast draft", &send).ok() };
+    // Drafts: what is being said, a moment after it's said (translated too, when translating).
+    let fast = if draft_id.is_empty() { None } else { load(&draft_id, "fast draft", &send).ok() };
     if stop.load(Ordering::Relaxed) {
         return;
     }
@@ -132,8 +139,8 @@ pub fn run(model_id: String, draft_id: String, language: String, stop: Arc<Atomi
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
         if let Some((_, done)) = &translator {
-            while let Ok(t) = done.try_recv() {
-                send(SubMsg::Line(t));
+            while let Ok((is_final, t)) = done.try_recv() {
+                send(if is_final { SubMsg::Line(t) } else { SubMsg::Draft(t) });
             }
         }
         let mut audio = capture.take();
@@ -173,9 +180,14 @@ pub fn run(model_id: String, draft_id: String, language: String, stop: Arc<Atomi
             }
             match (&translator, o.kind) {
                 (Some((jobs, _)), Kind::Final) => {
-                    if !o.text.is_empty() {
-                        let _ = jobs.send(o.text);
+                    if o.text.is_empty() {
+                        send(SubMsg::Line(String::new()));
+                    } else {
+                        let _ = jobs.send((true, o.text));
                     }
+                }
+                (Some((jobs, _)), Kind::Draft) => {
+                    let _ = jobs.send((false, o.text));
                 }
                 (_, Kind::Final) => send(SubMsg::Line(o.text)),
                 (_, Kind::Draft) => send(SubMsg::Draft(o.text)),

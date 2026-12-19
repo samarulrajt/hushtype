@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const defaults = { enabled: true, lang: 'ta', showOriginal: false, spoken: true };
+const defaults = { enabled: true, lang: 'ta', showOriginal: false, spoken: true, source: 'auto' };
 
 for (const [code, name] of HT_LANGUAGES) {
   const o = document.createElement('option');
@@ -13,7 +13,9 @@ chrome.storage.sync.get(defaults, (s) => {
   $('lang').value = s.lang;
   $('showOriginal').checked = s.showOriginal;
   $('spoken').checked = s.spoken;
+  $('source').value = s.source;
 });
+$('source').onchange = (e) => chrome.storage.sync.set({ source: e.target.value });
 $('spoken').onchange = (e) => chrome.storage.sync.set({ spoken: e.target.checked });
 $('enabled').onchange = (e) => chrome.storage.sync.set({ enabled: e.target.checked });
 $('lang').onchange = (e) => chrome.storage.sync.set({ lang: e.target.value });

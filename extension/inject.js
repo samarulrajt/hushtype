@@ -1,7 +1,8 @@
-// Runs inside the Netflix page (not the extension's sandbox) to find the subtitles of the title
-// being played, and hands them to content.js. Two ways, since Netflix changes its player:
-// 1. The list of subtitle tracks in the data the player loads when a title starts ("tracks").
-// 2. The subtitle file itself, as the player downloads it ("subfile").
+// Runs inside the video site's page (not the extension's sandbox) to find the subtitles of
+// the title being played, and hands them to content.js. Two ways, since players change:
+// 1. The list of subtitle tracks in the data the player loads when a title starts ("tracks"):
+//    Netflix "timedtexttracks", Prime Video "subtitleUrls".
+// 2. The subtitle file itself, as the player downloads it ("subfile"): any site.
 (() => {
   const WEBVTT = 'webvtt-lssdh-ios8';
   const post = (m) => window.postMessage({ hushtype: m.kind, ...m }, location.origin);
@@ -28,6 +29,19 @@
     return tracks;
   }
 
+  // Prime Video: [{url, languageCode: "en-us", type: "subtitle" | "sdh" | "forced", displayName}]
+  function primeList(arr, forced) {
+    return arr
+      .filter((t) => t && typeof t.url === 'string')
+      .map((t) => ({
+        language: t.languageCode || t.language,
+        name: t.displayName,
+        forced: forced || t.type === 'forced',
+        kind: t.type === 'sdh' ? 'closedcaptions' : 'subtitles',
+        urls: { dfxp: [t.url] },
+      }));
+  }
+
   // Look a few levels deep for a "timedtexttracks" list (its place moves between player versions).
   function find(o, depth, movieId) {
     if (!o || typeof o !== 'object' || depth > 5) return;
@@ -41,6 +55,9 @@
       if (Array.isArray(v) && /^timedtexttracks$/i.test(k)) {
         const tracks = trackList(v);
         if (tracks.length) post({ kind: 'tracks', movieId: id ? String(id) : '', tracks });
+      } else if (Array.isArray(v) && k === 'subtitleUrls') {
+        const tracks = primeList(v, false).concat(Array.isArray(o.forcedNarratives) ? primeList(o.forcedNarratives, true) : []);
+        if (tracks.length) post({ kind: 'tracks', movieId: '', tracks });
       } else if (v && typeof v === 'object') {
         find(v, depth + 1, id);
       }
@@ -50,15 +67,17 @@
     try { find(r, 0, null); } catch (e) { /* never break the page */ }
   };
 
+  // Track lists only exist on Netflix and Prime Video: elsewhere these hooks stay off.
+  const listSite = /(^|\.)(netflix\.com|primevideo\.com|amazon\.[a-z.]+)$/.test(location.hostname);
   const parse = JSON.parse;
-  JSON.parse = function (...args) {
+  if (listSite) JSON.parse = function (...args) {
     const r = parse.apply(this, args);
-    if (typeof args[0] === 'string' && args[0].length > 200 && /timedtexttracks/i.test(args[0])) check(r);
+    if (typeof args[0] === 'string' && args[0].length > 200 && /timedtexttracks|subtitleUrls/i.test(args[0])) check(r);
     return r;
   };
 
   const json = Response.prototype.json;
-  Response.prototype.json = function (...args) {
+  if (listSite) Response.prototype.json = function (...args) {
     return json.apply(this, args).then((r) => {
       check(r);
       return r;
@@ -70,7 +89,7 @@
   JSON.stringify = function (...args) {
     const d = args[0];
     try {
-      if (d && typeof d.url === 'string' && d.url.includes('manifest')) {
+      if (/netflix\.com$/.test(location.hostname) && d && typeof d.url === 'string' && d.url.includes('manifest')) {
         for (const v of Object.values(d)) {
           if (v && Array.isArray(v.profiles) && !v.profiles.includes(WEBVTT)) v.profiles.unshift(WEBVTT);
         }
@@ -81,7 +100,13 @@
 
   // ---- 2. subtitle files as they are downloaded ----
 
-  const looksLikeSubs = (t) => typeof t === 'string' && t.length > 50 && (t.trimStart().startsWith('WEBVTT') || (/<tt[\s>]/.test(t.slice(0, 2000)) && /begin="/.test(t)));
+  const looksLikeSubs = (t) => {
+    if (typeof t !== 'string' || t.length < 50) return false;
+    const h = t.trimStart();
+    return h.startsWith('WEBVTT') || /^\d+\r?\n[\d:.,]+\s*-->/.test(h) || // WebVTT, SRT
+      (/<tt[\s>]/.test(h.slice(0, 2000)) && /begin="/.test(h)) ||
+      (h.startsWith('{') && h.slice(0, 2000).includes('"events"') && h.includes('tStartMs')); // YouTube
+  };
   const seen = new Set();
   function maybeFile(url, text) {
     if (!looksLikeSubs(text) || seen.has(url)) return;
@@ -92,16 +117,17 @@
   function fromBytes(url, buf) {
     if (!buf || buf.byteLength > 3e6) return;
     const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(400, buf.byteLength))).trimStart();
-    if (head.startsWith('WEBVTT') || head.startsWith('<?xml') || head.startsWith('<tt')) maybeFile(url, new TextDecoder().decode(buf));
+    if (head.startsWith('WEBVTT') || head.startsWith('<?xml') || head.startsWith('<tt') || head.startsWith('{') || /^\d+\r?\n/.test(head)) maybeFile(url, new TextDecoder().decode(buf));
   }
-  const isNetflixFile = (url) => /nflxvideo\.net|nflxso\.net|netflix\.com\/.*timedtext/i.test(String(url || ''));
+  // Netflix's subtitle servers, or a URL that names a subtitle file (Prime, Hotstar, …).
+  const isSubtitleFile = (url) => /nflxvideo\.net|nflxso\.net|timedtext|subtitle|caption|\.(vtt|webvtt|dfxp|ttml2?|srt)(\?|$)/i.test(String(url || ''));
 
   const fetch0 = window.fetch;
   window.fetch = function (...args) {
     const p = fetch0.apply(this, args);
     try {
       const url = typeof args[0] === 'string' ? args[0] : args[0] && args[0].url;
-      if (isNetflixFile(url)) {
+      if (isSubtitleFile(url)) {
         p.then((r) => {
           const len = +(r.headers.get('content-length') || 0);
           if (len > 3e6 || /video|audio/.test(r.headers.get('content-type') || '')) return;
@@ -114,13 +140,14 @@
 
   const open0 = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-    if (isNetflixFile(url)) {
+    if (isSubtitleFile(url)) {
       this.addEventListener('load', () => {
         try {
           const rt = this.responseType;
           if (rt === '' || rt === 'text') maybeFile(String(url), this.responseText);
+          else if (rt === 'json' && this.response && this.response.events) maybeFile(String(url), JSON.stringify(this.response));
           else if (rt === 'arraybuffer') fromBytes(String(url), this.response);
-          else if (rt === 'json') check(this.response);
+          else if (rt === 'json' && listSite) check(this.response);
         } catch (e) { /* never break the page */ }
       });
     }

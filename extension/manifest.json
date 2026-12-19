@@ -1,18 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Hushtype Subtitles",
-  "version": "0.1.1",
-  "description": "Watch Netflix with subtitles in your language, translated offline on your computer by the Hushtype app.",
+  "version": "0.3.0",
+  "description": "Subtitles in your language on any video site (YouTube, Netflix, Prime Video, Hotstar and more), translated offline on your computer by the Hushtype app.",
   "permissions": [
     "storage",
     "unlimitedStorage",
     "webRequest"
   ],
   "host_permissions": [
-    "https://*.netflix.com/*",
-    "https://*.nflxvideo.net/*",
-    "https://*.nflxso.net/*",
-    "http://127.0.0.1:47321/*"
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
@@ -20,23 +17,27 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.netflix.com/*"
+        "<all_urls>"
       ],
       "js": [
         "inject.js"
       ],
       "world": "MAIN",
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     },
     {
       "matches": [
-        "https://www.netflix.com/*"
+        "<all_urls>"
       ],
       "js": [
         "subtitles.js",
         "content.js"
       ],
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ],
   "action": {
