@@ -57,7 +57,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-        event_loop.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
+        event_loop.set_activation_policy(ActivationPolicy::Regular); // Dock icon; clicking it opens Settings
     }
 
     let proxy = event_loop.create_proxy();
@@ -136,6 +136,21 @@ fn main() {
                     std::thread::spawn(move || {
                         let _ = p.send_event(UserEvent::Rechecked(license::recheck(s)));
                     });
+                }
+            }
+            // Opening the app again (Finder, Spotlight, Dock) while it runs: show Settings,
+            // since a menu-bar app has nothing else to show.
+            Event::Reopen { .. } => {
+                let tab = if lic.access(license::now()) == license::Access::Licensed { "general" } else { "license" };
+                match &settings_win {
+                    Some(w) => {
+                        w.focus();
+                        w.call("tab", &json!(tab));
+                    }
+                    None => {
+                        settings_tab = Some(tab);
+                        settings_win = open_settings(target, &proxy);
+                    }
                 }
             }
             Event::WindowEvent { window_id, event: tao::event::WindowEvent::CloseRequested, .. } => {
@@ -582,15 +597,27 @@ fn load_engine(cfg: &Config, send: &impl Fn(Status)) -> Option<Engine> {
     }
 }
 
-/// A filled circle on a transparent background, used as the tray icon.
+/// A microphone in the status colour, used as the tray icon.
 fn icon(rgb: [u8; 3]) -> Icon {
-    const N: u32 = 32;
+    const N: u32 = 44;
     let mut px = Vec::with_capacity((N * N * 4) as usize);
-    let c = (N as f32 - 1.0) / 2.0;
+    // Signed distance (in px) to the microphone outline: capsule, cradle arc, stem and base.
+    let dist = |x: f32, y: f32| -> f32 {
+        let cx = 22.0;
+        // Capsule head: x in [15,29], y in [4,26], radius 7.
+        let qy = y.clamp(11.0, 19.0);
+        let head = ((x - cx).powi(2) + (y - qy).powi(2)).sqrt() - 7.0;
+        // Cradle: lower half of a ring centred (22,19), radius 11, 3 px thick.
+        let r = ((x - cx).powi(2) + (y - 19.0).powi(2)).sqrt();
+        let cradle = if y >= 19.0 { (r - 11.0).abs() - 1.6 } else { f32::MAX };
+        // Stem and base.
+        let stem = ((x - cx).abs() - 1.6).max((y - 34.5).abs() - 4.5);
+        let base = ((x - cx).abs() - 8.0).max((y - 39.5).abs() - 1.6);
+        head.min(cradle).min(stem).min(base)
+    };
     for y in 0..N {
         for x in 0..N {
-            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            let a = ((13.0 - d).clamp(0.0, 1.0) * 255.0) as u8;
+            let a = ((0.5 - dist(x as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0) * 255.0) as u8;
             px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], a]);
         }
     }

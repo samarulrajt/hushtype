@@ -28,7 +28,9 @@ fn main() -> anyhow::Result<()> {
     let engine = Engine::load(&path)?;
     let t1 = std::time::Instant::now();
     let vocab: Vec<String> = std::env::var("VOCAB").ok().map(|v| v.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default();
-    let raw_text = engine.transcribe(&pcm, Some("en").filter(|_| model_id.ends_with(".en")).or(None), &vocab)?;
+    let lang = std::env::var("LANG_CODE").ok();
+    let lang = lang.as_deref().or(Some("en").filter(|_| model_id.ends_with(".en")));
+    let raw_text = engine.transcribe(&pcm, lang, &vocab)?;
     let t2 = std::time::Instant::now();
     println!("raw:   {raw_text}");
     println!("final: {}", text::finish(&raw_text, &[]));

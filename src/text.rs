@@ -17,6 +17,7 @@ pub fn finish(raw: &str, replacements: &[Replacement]) -> String {
 pub fn finish_with_vocabulary(raw: &str, replacements: &[Replacement], vocabulary: &[String]) -> String {
     let mut s = strip_tags(raw);
     s = collapse_spaces(&s);
+    s = drop_repeats(&s);
     s = remove_fillers(&s);
     s = apply_commands(&s);
     for r in replacements {
@@ -26,6 +27,29 @@ pub fn finish_with_vocabulary(raw: &str, replacements: &[Replacement], vocabular
         s = replace_words(&s, v, v.trim());
     }
     tidy(&s)
+}
+
+/// Whisper sometimes loops on one sentence ("I am not a person. I am not a person. …").
+/// Keep the first of any run of identical sentences.
+fn drop_repeats(s: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut start = 0;
+    let norm = |x: &str| x.trim().trim_end_matches(['.', '!', '?', '।']).to_lowercase();
+    for (i, c) in s.char_indices() {
+        if matches!(c, '.' | '!' | '?' | '।') {
+            let end = i + c.len_utf8();
+            let sent = &s[start..end];
+            if out.last().is_none_or(|p| norm(p) != norm(sent)) || norm(sent).is_empty() {
+                out.push(sent);
+            }
+            start = end;
+        }
+    }
+    let rest = &s[start..];
+    if !rest.trim().is_empty() && out.last().is_none_or(|p| norm(p) != norm(rest)) {
+        out.push(rest);
+    }
+    out.concat().trim().to_string()
 }
 
 const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "erm", "er", "hmm", "mm", "u.m"];
@@ -201,6 +225,14 @@ pub fn is_silence_hallucination(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_sentences_dropped() {
+        assert_eq!(drop_repeats("Hello, how are you? I am not a person. I am not a person. I am not a person."),
+                   "Hello, how are you? I am not a person.");
+        assert_eq!(drop_repeats("Go. Go now. Go."), "Go. Go now. Go.");
+        assert_eq!(drop_repeats("வணக்கம். வணக்கம். நன்றி"), "வணக்கம். நன்றி");
+    }
 
     #[test]
     fn strips_tags_and_spaces() {

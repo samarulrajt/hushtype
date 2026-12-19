@@ -265,7 +265,18 @@ function render() {
 function pretty(h) { return mac ? h.replace(/\bSuper\b|\bMeta\b/g, 'Cmd') : h; }
 
 document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { cfg.mode = b.dataset.mode; markDirty(); render(); });
-$('language').onchange = (e) => { cfg.language = e.target.value; markDirty(); render(); };
+$('language').onchange = (e) => {
+  cfg.language = e.target.value;
+  // English-only models can't hear other languages: switch to the best multilingual one.
+  const cur = models.find((x) => x.id === cfg.model) || {};
+  let note = '';
+  if (cfg.language !== 'en' && cur.english_only) {
+    const best = models.find((x) => x.id === 'large-v3-turbo-q5') || models.find((x) => !x.english_only);
+    if (best) { cfg.model = best.id; note = 'Switched the speech model to ' + best.label + (best.downloaded ? '.' : ' (' + best.size_mb + ' MB download after you save).'); }
+  }
+  markDirty(); render();
+  if (note) status(note + ' Click Save.', '');
+};
 $('show_pill').onchange = (e) => { cfg.show_pill = e.target.checked; markDirty(); };
 $('keep_history').onchange = (e) => { cfg.keep_history = e.target.checked; markDirty(); };
 function addWord() {

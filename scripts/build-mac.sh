@@ -33,12 +33,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Hushtype listens only while you hold the dictation shortcut. Audio is processed on this Mac and never uploaded.</string>
 </dict>
 </plist>
 PLIST
 # Ad-hoc signature so macOS can track its permissions (not notarized; for testing on this Mac).
-codesign --force --deep --sign - "$APP"
+# Sign with a stable local certificate when there is one ("Hushtype Dev" in the login keychain),
+# so macOS keeps the Accessibility/Microphone permissions across rebuilds. An ad-hoc signature
+# changes on every build and macOS then asks again. Neither is enough for other Macs (needs Developer ID).
+ID=$(security find-identity -p codesigning 2>/dev/null | awk '/"Hushtype Dev"/ {print $2; exit}')
+codesign --force --deep --sign "${ID:--}" "$APP"
 echo "Built $APP"
