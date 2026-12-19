@@ -12,7 +12,9 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 | Windows build | `scripts/build-windows.sh` cross-compiles `dist/hushtype.exe` on a Mac: 6.3 MB, no Visual C++ runtime needed, AVX2 CPUs (Intel 2013+, AMD 2015+). **Not yet run on a Windows PC.** The GitHub Actions workflow is blocked by an account billing lock. |
 | Recording pill: floating bar with live level and timer, then "Transcribing…" and "Inserted N words" / "Didn't catch that" / errors | Working on macOS: doesn't take focus, clicks pass through. Windows: rounded corners on Windows 11, shown without activating. **Not yet run on a Windows PC.** Turn it off with `"show_pill": false`. |
 | First-run setup window: mic level check, model download progress, macOS Accessibility permission, practice box | Working on macOS. Opens on first launch; reopen from the tray menu with **Setup and test…** or `HUSHTYPE_SETUP=1`. Windows uses WebView2, which ships with Windows 11 and current Windows 10. **Not yet run on a Windows PC.** |
-| Installer, code signing, license keys, settings window | Not started |
+| Settings window: shortcut recorder, hold or toggle mode, model cards, language, recording bar switch, words & names, replacements, history with Copy | Working on macOS. Saves straight away, with no restart. |
+| Mac app (`scripts/build-mac.sh` → `dist/Hushtype.app`) | Own icon, microphone prompt, menu-bar only. Ad-hoc signed for testing on this Mac; not notarized. |
+| Installer, Windows icon, code signing, license keys | Not started |
 
 ## The pill
 ![Listening](docs/pill-1-listening.png)
@@ -25,9 +27,14 @@ Preview every state without speaking: `HUSHTYPE_DEMO=1 cargo run --release`, or 
 ![Setup in progress](docs/setup-in-progress.png)
 ![Setup done](docs/setup-done.png)
 
+## Settings
+![General](docs/settings-general.png)
+![Words & names](docs/settings-words.png)
+![History](docs/settings-history.png)
+
 ## Use
 - **Hotkey:** default `Ctrl+Shift+Space`. Hold it to talk, or set `"mode": "toggle"` to press once to start and again to stop.
-- **Settings:** in the tray menu choose **Open settings…**, edit, then choose **Reload settings**.
+- **Settings:** in the tray or menu-bar menu choose **Settings…**. Settings are saved to a file:
   - Windows: `%APPDATA%\Hushtype\Hushtype\config\settings.json`
   - macOS: `~/Library/Application Support/app.Hushtype.Hushtype/settings.json`
 - **Settings fields:**
@@ -49,6 +56,7 @@ cargo run --release --example transcribe -- clip.wav base.en   # same pipeline o
 VOCAB="Priya,Kubernetes" cargo run --release --example transcribe -- clip.wav
 cargo run --release                                            # tray app
 ./scripts/build-windows.sh                                     # Windows .exe -> dist/
+./scripts/build-mac.sh                                         # Mac app -> dist/Hushtype.app
 ```
 
 `vendor/whisper-rs-sys` is whisper-rs-sys 0.15.0 with one fix: its build script checked the build machine's OS instead of the target's, which broke cross-compiling.

@@ -24,6 +24,8 @@ pub struct Config {
     pub show_pill: bool,
     /// Set when the user finishes the first-run setup window.
     pub setup_done: bool,
+    /// Keep recent dictations (on this computer only) in the History tab.
+    pub keep_history: bool,
 }
 
 impl Default for Config {
@@ -37,6 +39,7 @@ impl Default for Config {
             replacements: vec![],
             show_pill: true,
             setup_done: false,
+            keep_history: true,
         }
     }
 }

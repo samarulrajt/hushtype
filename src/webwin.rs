@@ -1,25 +1,30 @@
-//! First-run setup window: microphone check, model download, (macOS) Accessibility permission,
-//! and a practice box. The page is src/ui/setup.html, shown in the system webview.
+//! Small app windows (first-run setup, settings) drawn by the system webview from pages in src/ui/.
+//! Pages talk to Rust with window.ipc.postMessage(string); Rust calls window.hush.<fn>(json).
 
 use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder, WindowId};
 
-pub struct Setup {
+pub struct WebWindow {
     window: Window,
     webview: wry::WebView,
 }
 
-impl Setup {
-    /// `on_message` receives the page's messages: ready, open_access, finish.
-    pub fn open<T: 'static>(target: &EventLoopWindowTarget<T>, on_message: impl Fn(String) + 'static) -> anyhow::Result<Self> {
+impl WebWindow {
+    pub fn open<T: 'static>(
+        target: &EventLoopWindowTarget<T>,
+        title: &str,
+        size: (f64, f64),
+        html: &str,
+        on_message: impl Fn(String) + 'static,
+    ) -> anyhow::Result<Self> {
         let window = WindowBuilder::new()
-            .with_title("Welcome to Hushtype")
-            .with_inner_size(LogicalSize::new(560.0, 700.0))
+            .with_title(title)
+            .with_inner_size(LogicalSize::new(size.0, size.1))
             .with_resizable(false)
             .build(target)?;
         let webview = wry::WebViewBuilder::new()
-            .with_html(include_str!("ui/setup.html"))
+            .with_html(html)
             .with_ipc_handler(move |req| on_message(req.body().clone()))
             .build(&window)?;
         window.set_focus();
@@ -30,9 +35,13 @@ impl Setup {
         self.window.id()
     }
 
-    /// Send a state update (a JSON object) to the page.
-    pub fn push(&self, state: &serde_json::Value) {
-        let _ = self.webview.evaluate_script(&format!("window.hush && window.hush.state({state})"));
+    pub fn focus(&self) {
+        self.window.set_focus();
+    }
+
+    /// Call `window.hush.<func>(arg)` in the page.
+    pub fn call(&self, func: &str, arg: &serde_json::Value) {
+        let _ = self.webview.evaluate_script(&format!("window.hush && window.hush.{func}({arg})"));
     }
 }
 

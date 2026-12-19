@@ -3,9 +3,9 @@
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 mod pill;
-mod setup;
+mod webwin;
 
-use hushtype::{audio, config::{self, Config}, engine::Engine, models, paste, text};
+use hushtype::{audio, config::{self, Config}, engine::Engine, history, models, paste, text};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use serde_json::json;
@@ -36,6 +36,8 @@ enum UserEvent {
     Status(Status),
     /// A message from the setup page.
     Setup(String),
+    /// A message (JSON) from the settings page.
+    Settings(String),
 }
 
 enum Cmd {
@@ -80,14 +82,14 @@ fn main() {
     let status_item = MenuItem::new("Starting…", false, None);
     let hint_item = MenuItem::new(hint(&cfg), false, None);
     let setup_item = MenuItem::new("Setup and test…", true, None);
-    let settings_item = MenuItem::new("Open settings…", true, None);
-    let reload_item = MenuItem::new("Reload settings", true, None);
+    let settings_item = MenuItem::new("Settings…", true, None);
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
     let mut tray: Option<TrayIcon> = None;
     let mut recording = false;
     let mut pill: Option<pill::Pill> = None;
     let mut quit = false;
-    let mut setup_win: Option<setup::Setup> = None;
+    let mut setup_win: Option<webwin::WebWindow> = None;
+    let mut settings_win: Option<webwin::WebWindow> = None;
     // Latest model state, replayed to the setup page when it opens.
     let mut model_state = json!({"text": "Starting…", "pct": 0, "ready": false});
     let mut model_ready = false;
@@ -103,7 +105,6 @@ fn main() {
                     &PredefinedMenuItem::separator(),
                     &setup_item,
                     &settings_item,
-                    &reload_item,
                     &PredefinedMenuItem::separator(),
                     &quit_item,
                 ]);
@@ -127,6 +128,9 @@ fn main() {
                     setup_win = None;
                     let _ = tx.send(Cmd::MicTest(false));
                 }
+                if settings_win.as_ref().is_some_and(|w| w.id() == window_id) {
+                    settings_win = None;
+                }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 let lvl = f32::from_bits(level.load(Ordering::Relaxed));
@@ -139,7 +143,7 @@ fn main() {
                     if ticks % 20 == 0 {
                         st["access"] = access_state();
                     }
-                    w.push(&st);
+                    w.call("state", &st);
                 }
             }
             Event::RedrawRequested(id) => {
@@ -168,31 +172,21 @@ fn main() {
                 if e.id == quit_item.id() {
                     quit = true;
                 } else if e.id == setup_item.id() {
-                    if setup_win.is_none() {
-                        setup_win = open_setup(target, &proxy);
+                    match &setup_win {
+                        Some(w) => w.focus(),
+                        None => setup_win = open_setup(target, &proxy),
                     }
                 } else if e.id == settings_item.id() {
-                    if let Ok(p) = config::config_path() {
-                        open_in_editor(&p);
-                    }
-                } else if e.id == reload_item.id() {
-                    match Config::load() {
-                        Ok(c) => {
-                            hotkey = register(&hotkeys, &c, hotkey, &proxy);
-                            hint_item.set_text(hint(&c));
-                            cfg = c;
-                            let _ = tx.send(Cmd::Reload);
-                        }
-                        Err(e) => {
-                            let _ = proxy.send_event(UserEvent::Status(Status::Error(format!("{e:#}"))));
-                        }
+                    match &settings_win {
+                        Some(w) => w.focus(),
+                        None => settings_win = open_settings(target, &proxy),
                     }
                 }
             }
             Event::UserEvent(UserEvent::Setup(msg)) => match msg.as_str() {
                 "ready" => {
                     if let Some(w) = &setup_win {
-                        w.push(&json!({
+                        w.call("state", &json!({
                             "hotkey": cfg.hotkey,
                             "mic": {"level": 0, "name": audio::input_device_name()},
                             "model": model_state,
@@ -201,7 +195,7 @@ fn main() {
                     }
                     let _ = tx.send(Cmd::MicTest(true));
                 }
-                "open_access" => setup::open_accessibility_settings(),
+                "open_access" => webwin::open_accessibility_settings(),
                 "finish" => {
                     setup_win = None;
                     let _ = tx.send(Cmd::MicTest(false));
@@ -212,9 +206,59 @@ fn main() {
                 }
                 _ => {}
             },
+            Event::UserEvent(UserEvent::Settings(msg)) => {
+                let Some(w) = &settings_win else { return };
+                let m: serde_json::Value = serde_json::from_str(&msg).unwrap_or_default();
+                match m["t"].as_str().unwrap_or("") {
+                    "load" => w.call("load", &settings_payload(&cfg, &model_state)),
+                    "history" => w.call("history", &json!(history::load())),
+                    "clear_history" => {
+                        let _ = history::clear();
+                        w.call("history", &json!(history::load()));
+                    }
+                    "copy" => {
+                        if let (Some(t), Ok(mut c)) = (m["text"].as_str(), arboard::Clipboard::new()) {
+                            let _ = c.set_text(t.to_string());
+                        }
+                    }
+                    "save" => {
+                        let mut new: Config = match serde_json::from_value(m["config"].clone()) {
+                            Ok(c) => c,
+                            Err(e) => {
+                                w.call("saved", &json!({"ok": false, "error": format!("Could not read the settings: {e}")}));
+                                return;
+                            }
+                        };
+                        new.setup_done = cfg.setup_done;
+                        if let Err(e) = new.hotkey.replace(' ', "").parse::<HotKey>() {
+                            w.call("saved", &json!({"ok": false, "error": format!("That shortcut isn't supported ({e}).")}));
+                            return;
+                        }
+                        let registered = register(&hotkeys, &new, hotkey, &proxy);
+                        if registered.is_none() {
+                            hotkey = register(&hotkeys, &cfg, None, &proxy);
+                            w.call("saved", &json!({"ok": false, "error": "That shortcut is taken by another app. Try a different one."}));
+                            return;
+                        }
+                        hotkey = registered;
+                        if let Err(e) = new.save() {
+                            w.call("saved", &json!({"ok": false, "error": format!("Could not save: {e:#}")}));
+                            return;
+                        }
+                        hint_item.set_text(hint(&new));
+                        cfg = new;
+                        let _ = tx.send(Cmd::Reload);
+                        w.call("saved", &json!({"ok": true, "config": cfg}));
+                    }
+                    _ => {}
+                }
+            }
             Event::UserEvent(UserEvent::Status(s)) => {
                 match &s {
-                    Status::Loading(m, pct) => model_state = json!({"text": m, "pct": pct.unwrap_or(100), "ready": false}),
+                    Status::Loading(m, pct) => {
+                        model_ready = false;
+                        model_state = json!({"text": m, "pct": pct.unwrap_or(100), "ready": false});
+                    }
                     Status::Idle if !model_ready => {
                         model_ready = true;
                         model_state = json!({"text": "Ready · stored on this computer", "pct": 100, "ready": true});
@@ -223,13 +267,16 @@ fn main() {
                     _ => {}
                 }
                 if let Some(w) = &setup_win {
-                    w.push(&json!({"model": model_state}));
+                    w.call("state", &json!({"model": model_state}));
                     match &s {
-                        Status::Done(n) => w.push(&json!({"dictated": n})),
-                        Status::NothingHeard => w.push(&json!({"heard": false})),
-                        Status::Error(m) if model_ready => w.push(&json!({"mic": {"level": 0, "error": m}})),
+                        Status::Done(n) => w.call("state", &json!({"dictated": n})),
+                        Status::NothingHeard => w.call("state", &json!({"heard": false})),
+                        Status::Error(m) if model_ready => w.call("state", &json!({"mic": {"level": 0, "error": m}})),
                         _ => {}
                     }
+                }
+                if let Some(w) = &settings_win {
+                    w.call("model", &model_state["text"]);
                 }
                 let (label, rgb) = match &s {
                     Status::Loading(m, _) => (m.clone(), [150, 150, 150]),
@@ -269,17 +316,43 @@ fn main() {
     });
 }
 
-fn open_setup(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<setup::Setup> {
+fn open_setup(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<webwin::WebWindow> {
     let p = proxy.clone();
-    setup::Setup::open(target, move |m| {
+    webwin::WebWindow::open(target, "Welcome to Hushtype", (560.0, 700.0), include_str!("ui/setup.html"), move |m| {
         let _ = p.send_event(UserEvent::Setup(m));
     })
     .map_err(|e| eprintln!("setup window: {e:#}"))
     .ok()
 }
 
+fn open_settings(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<webwin::WebWindow> {
+    let p = proxy.clone();
+    webwin::WebWindow::open(target, "Hushtype Settings", (760.0, 600.0), include_str!("ui/settings.html"), move |m| {
+        let _ = p.send_event(UserEvent::Settings(m));
+    })
+    .map_err(|e| eprintln!("settings window: {e:#}"))
+    .ok()
+}
+
+/// Everything the settings page needs to draw itself.
+fn settings_payload(cfg: &Config, model_state: &serde_json::Value) -> serde_json::Value {
+    let dir = config::models_dir().ok();
+    let models: Vec<_> = models::CATALOG
+        .iter()
+        .map(|m| {
+            json!({
+                "id": m.id, "label": m.label, "size_mb": m.size_mb,
+                "english_only": m.id.ends_with(".en"),
+                "downloaded": dir.as_ref().is_some_and(|d| models::path_for(d, m).exists()),
+            })
+        })
+        .collect();
+    let platform = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
+    json!({"config": cfg, "models": models, "platform": platform, "modelStatus": model_state["text"]})
+}
+
 fn access_state() -> serde_json::Value {
-    json!({"needed": cfg!(target_os = "macos"), "ok": setup::accessibility_ok()})
+    json!({"needed": cfg!(target_os = "macos"), "ok": webwin::accessibility_ok()})
 }
 
 fn hint(c: &Config) -> String {
@@ -367,6 +440,9 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, level: Arc<
                             send(Status::NothingHeard);
                             continue;
                         }
+                        if cfg.keep_history {
+                            let _ = history::add(&out);
+                        }
                         if let Err(e) = paste::insert(&format!("{out} ")) {
                             send(Status::Error(format!("{e:#}")));
                             continue;
@@ -435,14 +511,6 @@ fn icon(rgb: [u8; 3]) -> Icon {
     Icon::from_rgba(px, N, N).expect("valid icon")
 }
 
-fn open_in_editor(path: &std::path::Path) {
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("notepad").arg(path).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg("-t").arg(path).spawn();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
-}
 
 /// HUSHTYPE_DEMO=1: play every pill state once, with a fake voice level, for screenshots and UI work.
 fn demo(proxy: EventLoopProxy<UserEvent>, level: Arc<AtomicU32>) {

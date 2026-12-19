@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod config;
 pub mod engine;
+pub mod history;
 pub mod models;
 pub mod paste;
 pub mod pillview;

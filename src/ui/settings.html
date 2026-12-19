@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hushtype Settings</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: #16181d; background: #fff; display: flex; height: 100vh; user-select: none; }
+  nav { width: 180px; background: #f5f6f8; border-right: 1px solid #e3e5ea; padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; padding: 0 10px 14px; }
+  .brand i { width: 12px; height: 12px; border-radius: 50%; background: #3caa5a; display: inline-block; }
+  nav button { text-align: left; border: 0; border-radius: 7px; padding: 9px 12px; background: transparent; font: inherit; color: #2b2f38; cursor: pointer; }
+  nav button[aria-selected="true"] { background: #e4e9f5; color: #1d4ed8; font-weight: 600; }
+  .wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  section { flex: 1; overflow-y: auto; padding: 22px 26px; display: none; flex-direction: column; gap: 18px; }
+  section.on { display: flex; }
+  h2 { margin: 0; font-size: 19px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .label { font-weight: 600; }
+  .help { color: #5b6170; font-size: 13px; }
+  .seg { display: flex; background: #eef0f3; border-radius: 8px; padding: 3px; flex: none; }
+  .seg button { border: 0; border-radius: 6px; padding: 7px 12px; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+  .keys { font: 600 13px ui-monospace, Menlo, Consolas, monospace; border: 1px solid #c9ccd4; background: #f8f9fb; border-radius: 8px; padding: 8px 14px; cursor: pointer; min-width: 170px; flex: none; }
+  .keys.rec { border-color: #2563eb; color: #1d4ed8; background: #eef3ff; }
+  .models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .model { text-align: left; border: 1px solid #d6d8de; background: #fff; border-radius: 10px; padding: 11px 13px; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .model.on { border: 2px solid #2563eb; padding: 10px 12px; }
+  .model small { color: #5b6170; font-size: 12px; }
+  select, input[type=text] { font: inherit; border: 1px solid #c9ccd4; border-radius: 8px; padding: 7px 10px; background: #fff; }
+  .switch { position: relative; width: 40px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: #c9ccd4; transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch input:checked + span { background: #2563eb; }
+  .switch input:checked + span::after { left: 21px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: #eaf0fe; color: #1d4ed8; border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; display: flex; align-items: center; gap: 4px; }
+  .chip button { border: 0; background: transparent; color: #1d4ed8; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+  .add { display: flex; gap: 8px; }
+  .add input { flex: 1; }
+  button.btn { font: inherit; border-radius: 8px; padding: 8px 14px; border: 1px solid #c9ccd4; background: #fff; cursor: pointer; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th { text-align: left; font-size: 12px; color: #5b6170; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid #e3e5ea; }
+  td { padding: 6px 8px; border-bottom: 1px solid #eef0f3; }
+  td input { width: 100%; }
+  .hist { border: 1px solid #e3e5ea; border-radius: 10px; padding: 11px 13px; display: flex; gap: 12px; align-items: flex-start; }
+  .hist .t { flex: 1; min-width: 0; user-select: text; }
+  .hist small { color: #5b6170; font-size: 12px; }
+  .empty { color: #8a8f9a; }
+  footer { border-top: 1px solid #e3e5ea; padding: 12px 26px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #status { font-size: 13px; color: #5b6170; }
+  #status.err { color: #c02626; }
+  #status.ok { color: #2f8a4a; }
+  .warn { color: #a15c00; font-size: 13px; }
+</style>
+</head>
+<body>
+<nav aria-label="Settings sections">
+  <div class="brand"><i aria-hidden="true"></i>Hushtype</div>
+  <button aria-selected="true" data-tab="general">General</button>
+  <button aria-selected="false" data-tab="words">Words &amp; names</button>
+  <button aria-selected="false" data-tab="history">History</button>
+</nav>
+<div class="wrap">
+  <section id="general" class="on">
+    <h2>General</h2>
+    <div class="row">
+      <div><div class="label">Dictation shortcut</div><div class="help">Click, then press the keys you want. Esc cancels.</div></div>
+      <button class="keys" id="hotkey">Ctrl+Shift+Space</button>
+    </div>
+    <div class="row">
+      <div><div class="label">How the shortcut works</div><div class="help" id="mode-help"></div></div>
+      <div class="seg" role="group" aria-label="Shortcut mode">
+        <button data-mode="hold">Hold to talk</button>
+        <button data-mode="toggle">Press to start/stop</button>
+      </div>
+    </div>
+    <div>
+      <div class="label" style="margin-bottom:8px">Speech model</div>
+      <div class="models" id="models"></div>
+      <div class="help" id="model-status" style="margin-top:8px"></div>
+    </div>
+    <div class="row">
+      <div><div class="label">Language</div><div class="warn" id="lang-warn"></div></div>
+      <select id="language" aria-label="Language">
+        <option value="en">English</option>
+        <option value="auto">Detect automatically</option>
+        <option value="hi">Hindi</option>
+        <option value="ta">Tamil</option>
+        <option value="te">Telugu</option>
+        <option value="es">Spanish</option>
+        <option value="fr">French</option>
+        <option value="de">German</option>
+        <option value="pt">Portuguese</option>
+        <option value="ja">Japanese</option>
+        <option value="zh">Chinese</option>
+      </select>
+    </div>
+    <div class="row">
+      <div><div class="label">Show the recording bar</div><div class="help">The small bar at the bottom of the screen while you talk.</div></div>
+      <label class="switch"><input type="checkbox" id="show_pill" aria-label="Show the recording bar"><span></span></label>
+    </div>
+  </section>
+
+  <section id="words">
+    <h2>Words &amp; names</h2>
+    <div class="help">Names, brands and jargon Hushtype should always recognise and spell exactly like this.</div>
+    <div class="chips" id="vocab"></div>
+    <div class="add">
+      <input type="text" id="vocab-new" placeholder="Add a word or name, e.g. Kubernetes" aria-label="New word">
+      <button class="btn" id="vocab-add">Add</button>
+    </div>
+    <div class="label" style="margin-top:8px">Replacements</div>
+    <div class="help">When you say the left side, Hushtype types the right side.</div>
+    <table>
+      <thead><tr><th>When I say</th><th>Type</th><th></th></tr></thead>
+      <tbody id="repl"></tbody>
+    </table>
+    <div><button class="btn" id="repl-add">Add replacement</button></div>
+  </section>
+
+  <section id="history">
+    <div class="row">
+      <h2>History</h2>
+      <button class="btn" id="clear">Clear history</button>
+    </div>
+    <div class="row">
+      <div class="help">Kept on this computer only. Nothing is uploaded.</div>
+      <label class="switch"><input type="checkbox" id="keep_history" aria-label="Keep history"><span></span></label>
+    </div>
+    <div id="hist" style="display:flex;flex-direction:column;gap:10px"></div>
+  </section>
+
+  <footer>
+    <span id="status" role="status"></span>
+    <button class="btn primary" id="save">Save</button>
+  </footer>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const send = (o) => window.ipc.postMessage(JSON.stringify(o));
+let cfg = null, models = [], dirty = false, mac = false;
+
+function markDirty() { dirty = true; status('Unsaved changes', ''); }
+function status(text, cls) { const s = $('status'); s.textContent = text; s.className = cls || ''; }
+
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.setAttribute('aria-selected', x === b));
+  document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.id === b.dataset.tab));
+  if (b.dataset.tab === 'history') send({ t: 'history' });
+});
+
+function render() {
+  $('hotkey').textContent = pretty(cfg.hotkey);
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === cfg.mode));
+  $('mode-help').textContent = cfg.mode === 'toggle' ? 'Press once to start, again to stop' : 'Talk while the keys are held down';
+  const m = $('models'); m.innerHTML = '';
+  models.forEach((md) => {
+    const b = document.createElement('button');
+    b.className = 'model' + (md.id === cfg.model ? ' on' : '');
+    const t = document.createElement('span'); t.textContent = md.label; t.style.fontWeight = 600;
+    const d = document.createElement('small'); d.textContent = md.size_mb + ' MB' + (md.english_only ? ' · English only' : ' · 99 languages') + (md.downloaded ? ' · downloaded' : '');
+    b.append(t, d);
+    b.onclick = () => { cfg.model = md.id; markDirty(); render(); };
+    m.appendChild(b);
+  });
+  $('language').value = cfg.language || 'en';
+  const englishOnly = (models.find((x) => x.id === cfg.model) || {}).english_only;
+  $('lang-warn').textContent = englishOnly && cfg.language !== 'en' ? 'This model only understands English. Pick a "99 languages" model.' : '';
+  $('show_pill').checked = !!cfg.show_pill;
+  $('keep_history').checked = !!cfg.keep_history;
+  const v = $('vocab'); v.innerHTML = '';
+  (cfg.vocabulary || []).forEach((w, i) => {
+    const c = document.createElement('span'); c.className = 'chip';
+    const t = document.createElement('span'); t.textContent = w;
+    const x = document.createElement('button'); x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + w);
+    x.onclick = () => { cfg.vocabulary.splice(i, 1); markDirty(); render(); };
+    c.append(t, x); v.appendChild(c);
+  });
+  if (!(cfg.vocabulary || []).length) { const e = document.createElement('span'); e.className = 'empty'; e.textContent = 'No words yet.'; v.appendChild(e); }
+  const r = $('repl'); r.innerHTML = '';
+  (cfg.replacements || []).forEach((rp, i) => {
+    const tr = document.createElement('tr');
+    ['from', 'to'].forEach((k) => {
+      const td = document.createElement('td'); const inp = document.createElement('input'); inp.type = 'text'; inp.value = rp[k];
+      inp.setAttribute('aria-label', k === 'from' ? 'When I say' : 'Type');
+      inp.oninput = () => { rp[k] = inp.value; markDirty(); };
+      td.appendChild(inp); tr.appendChild(td);
+    });
+    const td = document.createElement('td'); const x = document.createElement('button'); x.className = 'btn'; x.textContent = 'Remove';
+    x.onclick = () => { cfg.replacements.splice(i, 1); markDirty(); render(); };
+    td.appendChild(x); tr.appendChild(td); r.appendChild(tr);
+  });
+}
+
+function pretty(h) { return mac ? h.replace(/\bSuper\b|\bMeta\b/g, 'Cmd') : h; }
+
+document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { cfg.mode = b.dataset.mode; markDirty(); render(); });
+$('language').onchange = (e) => { cfg.language = e.target.value; markDirty(); render(); };
+$('show_pill').onchange = (e) => { cfg.show_pill = e.target.checked; markDirty(); };
+$('keep_history').onchange = (e) => { cfg.keep_history = e.target.checked; markDirty(); };
+function addWord() {
+  const w = $('vocab-new').value.trim(); if (!w) return;
+  cfg.vocabulary = cfg.vocabulary || [];
+  if (!cfg.vocabulary.includes(w)) cfg.vocabulary.push(w);
+  $('vocab-new').value = ''; markDirty(); render();
+}
+$('vocab-add').onclick = addWord;
+$('vocab-new').onkeydown = (e) => { if (e.key === 'Enter') addWord(); };
+$('repl-add').onclick = () => { (cfg.replacements = cfg.replacements || []).push({ from: '', to: '' }); markDirty(); render(); };
+$('save').onclick = () => {
+  cfg.replacements = (cfg.replacements || []).filter((r) => r.from.trim());
+  status('Saving…', ''); send({ t: 'save', config: cfg });
+};
+$('clear').onclick = () => send({ t: 'clear_history' });
+
+// Shortcut recorder
+let recording = false;
+$('hotkey').onclick = () => { recording = true; $('hotkey').classList.add('rec'); $('hotkey').textContent = 'Press keys…'; };
+window.addEventListener('keydown', (e) => {
+  if (!recording) return;
+  e.preventDefault();
+  if (e.key === 'Escape') { recording = false; $('hotkey').classList.remove('rec'); render(); return; }
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push(mac ? 'Option' : 'Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+  if (!mods.length && !/^F\d+$/.test(e.code)) { $('hotkey').textContent = 'Add Ctrl, Alt or Shift'; return; }
+  cfg.hotkey = [...mods, e.code].join('+');
+  recording = false; $('hotkey').classList.remove('rec'); markDirty(); render();
+});
+
+window.hush = {
+  load(d) { cfg = d.config; models = d.models; mac = d.platform === 'macos'; dirty = false; status('', ''); render(); if (d.modelStatus) $('model-status').textContent = d.modelStatus; },
+  saved(r) { if (r.ok) { dirty = false; status('Saved. Changes are active now.', 'ok'); } else status(r.error, 'err'); if (r.config) { cfg = r.config; render(); } },
+  model(text) { $('model-status').textContent = text; },
+  history(list) {
+    const h = $('hist'); h.innerHTML = '';
+    if (!list.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Nothing yet. Your dictations will appear here.'; h.appendChild(e); return; }
+    list.forEach((it) => {
+      const row = document.createElement('div'); row.className = 'hist';
+      const t = document.createElement('div'); t.className = 't';
+      const meta = document.createElement('small'); meta.textContent = new Date(it.at * 1000).toLocaleString() + ' · ' + it.words + (it.words === 1 ? ' word' : ' words');
+      const txt = document.createElement('div'); txt.textContent = it.text;
+      t.append(meta, txt);
+      const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Copy';
+      b.onclick = () => { send({ t: 'copy', text: it.text }); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1200); };
+      row.append(t, b); h.appendChild(row);
+    });
+  },
+};
+send({ t: 'load' });
+</script>
+</body>
+</html>
