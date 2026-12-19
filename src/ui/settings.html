@@ -54,6 +54,15 @@
   #status.err { color: #c02626; }
   #status.ok { color: #2f8a4a; }
   .warn { color: #a15c00; font-size: 13px; }
+  .card { border: 1px solid #e3e5ea; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .card.trial { background: #f5f8ff; border-color: #cfdcfb; }
+  .card.expired { background: #fff6ed; border-color: #f4c99b; }
+  .card.licensed { background: #f0faf3; border-color: #b9e2c5; }
+  .big { font-size: 20px; font-weight: 700; }
+  .meter { height: 6px; background: #e3e5ea; border-radius: 999px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: #2563eb; }
+  #lic-result.err { color: #c02626; } #lic-result.ok { color: #2f8a4a; }
+  .link { border: 0; background: none; color: #5b6170; text-decoration: underline; cursor: pointer; font: inherit; font-size: 13px; padding: 0; align-self: flex-start; }
 </style>
 </head>
 <body>
@@ -62,6 +71,7 @@
   <button aria-selected="true" data-tab="general">General</button>
   <button aria-selected="false" data-tab="words">Words &amp; names</button>
   <button aria-selected="false" data-tab="history">History</button>
+  <button aria-selected="false" data-tab="license">License</button>
 </nav>
 <div class="wrap">
   <section id="general" class="on">
@@ -133,7 +143,28 @@
     <div id="hist" style="display:flex;flex-direction:column;gap:10px"></div>
   </section>
 
-  <footer>
+  <section id="license">
+    <h2>License</h2>
+    <div class="card" id="lic-card">
+      <div class="big" id="lic-title"></div>
+      <div class="meter" id="lic-meter"><i id="lic-bar"></i></div>
+      <div class="help" id="lic-text"></div>
+      <div><button class="btn primary" id="buy">Buy Hushtype</button></div>
+    </div>
+    <div id="lic-enter">
+      <div class="label">Already bought it?</div>
+      <div class="help" style="margin-bottom:8px">Paste the license key from your Gumroad receipt email.</div>
+      <div class="add">
+        <input type="text" id="lic-key" placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" aria-label="License key" spellcheck="false" autocomplete="off">
+        <button class="btn primary" id="activate">Activate</button>
+      </div>
+    </div>
+    <div id="lic-result" role="status"></div>
+    <div class="help" id="lic-note"></div>
+    <button class="link" id="lic-remove" hidden>Remove the key from this computer</button>
+  </section>
+
+  <footer id="footer">
     <span id="status" role="status"></span>
     <button class="btn primary" id="save">Save</button>
   </footer>
@@ -150,7 +181,43 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('nav button').forEach((x) => x.setAttribute('aria-selected', x === b));
   document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.id === b.dataset.tab));
   if (b.dataset.tab === 'history') send({ t: 'history' });
+  $('footer').style.display = b.dataset.tab === 'license' ? 'none' : '';
 });
+function showTab(name) { const b = document.querySelector('nav button[data-tab="' + name + '"]'); if (b) b.click(); }
+
+function renderLicense(l) {
+  const a = l.access, card = $('lic-card');
+  card.className = 'card ' + a.kind;
+  $('lic-meter').hidden = a.kind !== 'trial';
+  $('buy').hidden = a.kind === 'licensed';
+  $('lic-enter').hidden = a.kind === 'licensed';
+  $('lic-remove').hidden = a.kind !== 'licensed';
+  if (a.kind === 'trial') {
+    $('lic-title').textContent = a.days_left === 1 ? 'Free trial: last day' : 'Free trial: ' + a.days_left + ' days left';
+    $('lic-bar').style.width = Math.round(100 * (l.trial_days - a.days_left) / l.trial_days) + '%';
+    $('lic-text').textContent = 'Everything works during the trial. Buy once to keep using Hushtype after it ends.';
+  } else if (a.kind === 'expired') {
+    $('lic-title').textContent = 'Your free trial has ended';
+    $('lic-text').textContent = 'Dictation is paused. Buy a license, or enter the key you already have. Your settings and history are kept.';
+  } else {
+    $('lic-title').textContent = 'Licensed';
+    $('lic-text').textContent = 'Key ' + l.key + ' is active on this computer. Thank you for supporting Hushtype!';
+  }
+  $('lic-note').textContent = a.kind === 'licensed' ? '' : 'One key works on up to ' + l.max_devices + ' of your computers, Windows or Mac.' + (l.store_ready ? '' : ' (Test build: the store isn\'t connected yet, so keys can\'t be checked.)');
+  const r = $('lic-result');
+  if (l.result && l.result.ok) { r.textContent = l.result.ok; r.className = 'ok'; $('lic-key').value = ''; }
+  else if (l.result && l.result.error) { r.textContent = l.result.error; r.className = 'err'; }
+  $('activate').disabled = false; $('activate').textContent = 'Activate';
+}
+$('buy').onclick = () => send({ t: 'buy' });
+$('activate').onclick = () => {
+  const key = $('lic-key').value.trim();
+  if (!key) { $('lic-result').textContent = 'Paste your license key first.'; $('lic-result').className = 'err'; return; }
+  $('activate').disabled = true; $('activate').textContent = 'Checking…';
+  $('lic-result').textContent = ''; send({ t: 'activate', key });
+};
+$('lic-key').onkeydown = (e) => { if (e.key === 'Enter') $('activate').click(); };
+$('lic-remove').onclick = () => send({ t: 'remove_license' });
 
 function render() {
   $('hotkey').textContent = pretty(cfg.hotkey);
@@ -235,7 +302,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.hush = {
-  load(d) { cfg = d.config; models = d.models; mac = d.platform === 'macos'; dirty = false; status('', ''); render(); if (d.modelStatus) $('model-status').textContent = d.modelStatus; },
+  load(d) { cfg = d.config; models = d.models; mac = d.platform === 'macos'; dirty = false; status('', ''); render(); if (d.modelStatus) $('model-status').textContent = d.modelStatus; if (d.license) renderLicense(d.license); if (d.tab) showTab(d.tab); },
+  license(l) { renderLicense(l); },
+  tab(name) { showTab(name); },
   saved(r) { if (r.ok) { dirty = false; status('Saved. Changes are active now.', 'ok'); } else status(r.error, 'err'); if (r.config) { cfg = r.config; render(); } },
   model(text) { $('model-status').textContent = text; },
   history(list) {

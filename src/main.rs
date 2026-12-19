@@ -5,7 +5,7 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey:
 mod pill;
 mod webwin;
 
-use hushtype::{audio, config::{self, Config}, engine::Engine, history, models, paste, text};
+use hushtype::{audio, config::{self, Config}, engine::Engine, history, license, models, paste, text};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use serde_json::json;
@@ -38,6 +38,10 @@ enum UserEvent {
     Setup(String),
     /// A message (JSON) from the settings page.
     Settings(String),
+    /// Result of activating a key (from a background thread).
+    Activated(Result<license::State, String>),
+    /// Result of the quiet monthly key re-check.
+    Rechecked(license::State),
 }
 
 enum Cmd {
@@ -84,6 +88,10 @@ fn main() {
     let setup_item = MenuItem::new("Setup and test…", true, None);
     let settings_item = MenuItem::new("Settings…", true, None);
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
+    let mut lic = license::load();
+    let license_item = MenuItem::new(lic.access(license::now()).label(), true, None);
+    // Settings tab to show when the settings page next loads.
+    let mut settings_tab: Option<&'static str> = None;
     let mut tray: Option<TrayIcon> = None;
     let mut recording = false;
     let mut pill: Option<pill::Pill> = None;
@@ -102,6 +110,7 @@ fn main() {
                 let _ = menu.append_items(&[
                     &status_item,
                     &hint_item,
+                    &license_item,
                     &PredefinedMenuItem::separator(),
                     &setup_item,
                     &settings_item,
@@ -121,6 +130,12 @@ fn main() {
                 }
                 if !cfg.setup_done || std::env::var_os("HUSHTYPE_SETUP").is_some() {
                     setup_win = open_setup(target, &proxy);
+                }
+                if lic.needs_recheck(license::now()) {
+                    let (s, p) = (lic.clone(), proxy.clone());
+                    std::thread::spawn(move || {
+                        let _ = p.send_event(UserEvent::Rechecked(license::recheck(s)));
+                    });
                 }
             }
             Event::WindowEvent { window_id, event: tao::event::WindowEvent::CloseRequested, .. } => {
@@ -156,6 +171,21 @@ fn main() {
                     return;
                 }
                 let toggle = cfg.mode == "toggle";
+                if !recording && e.state == HotKeyState::Pressed && !lic.access(license::now()).can_dictate() {
+                    if let Some(p) = &mut pill {
+                        p.error("Free trial ended · buy or enter a key");
+                    }
+                    license_item.set_text(lic.access(license::now()).label());
+                    settings_tab = Some("license");
+                    match &settings_win {
+                        Some(w) => {
+                            w.focus();
+                            w.call("tab", &json!("license"));
+                        }
+                        None => settings_win = open_settings(target, &proxy),
+                    }
+                    return;
+                }
                 match (e.state, toggle, recording) {
                     (HotKeyState::Pressed, false, false) | (HotKeyState::Pressed, true, false) => {
                         recording = true;
@@ -176,10 +206,17 @@ fn main() {
                         Some(w) => w.focus(),
                         None => setup_win = open_setup(target, &proxy),
                     }
-                } else if e.id == settings_item.id() {
+                } else if e.id == settings_item.id() || e.id == license_item.id() {
+                    let tab = if e.id == license_item.id() { "license" } else { "general" };
                     match &settings_win {
-                        Some(w) => w.focus(),
-                        None => settings_win = open_settings(target, &proxy),
+                        Some(w) => {
+                            w.focus();
+                            w.call("tab", &json!(tab));
+                        }
+                        None => {
+                            settings_tab = Some(tab);
+                            settings_win = open_settings(target, &proxy);
+                        }
                     }
                 }
             }
@@ -210,7 +247,26 @@ fn main() {
                 let Some(w) = &settings_win else { return };
                 let m: serde_json::Value = serde_json::from_str(&msg).unwrap_or_default();
                 match m["t"].as_str().unwrap_or("") {
-                    "load" => w.call("load", &settings_payload(&cfg, &model_state)),
+                    "load" => {
+                        let mut d = settings_payload(&cfg, &model_state);
+                        d["tab"] = json!(settings_tab.take().unwrap_or("general"));
+                        d["license"] = license_payload(&lic);
+                        w.call("load", &d);
+                    }
+                    "buy" => webwin::open_url(license::BUY_URL),
+                    "activate" => {
+                        let key = m["key"].as_str().unwrap_or("").to_string();
+                        let (s, p) = (lic.clone(), proxy.clone());
+                        std::thread::spawn(move || {
+                            let _ = p.send_event(UserEvent::Activated(license::activate(s, &key)));
+                        });
+                    }
+                    "remove_license" => {
+                        lic.key = None;
+                        let _ = license::save(&lic);
+                        license_item.set_text(lic.access(license::now()).label());
+                        w.call("license", &license_payload(&lic));
+                    }
                     "history" => w.call("history", &json!(history::load())),
                     "clear_history" => {
                         let _ = history::clear();
@@ -252,6 +308,26 @@ fn main() {
                     }
                     _ => {}
                 }
+            }
+            Event::UserEvent(UserEvent::Activated(r)) => {
+                let mut msg = json!(null);
+                match r {
+                    Ok(s) => {
+                        lic = s;
+                        msg = json!({"ok": "Activated. Thank you for buying Hushtype!"});
+                    }
+                    Err(e) => msg = json!({"error": e}),
+                }
+                license_item.set_text(lic.access(license::now()).label());
+                if let Some(w) = &settings_win {
+                    let mut d = license_payload(&lic);
+                    d["result"] = msg;
+                    w.call("license", &d);
+                }
+            }
+            Event::UserEvent(UserEvent::Rechecked(s)) => {
+                lic = s;
+                license_item.set_text(lic.access(license::now()).label());
             }
             Event::UserEvent(UserEvent::Status(s)) => {
                 match &s {
@@ -349,6 +425,16 @@ fn settings_payload(cfg: &Config, model_state: &serde_json::Value) -> serde_json
         .collect();
     let platform = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
     json!({"config": cfg, "models": models, "platform": platform, "modelStatus": model_state["text"]})
+}
+
+fn license_payload(l: &license::State) -> serde_json::Value {
+    json!({
+        "access": l.access(license::now()),
+        "key": l.masked_key(),
+        "trial_days": license::TRIAL_DAYS,
+        "max_devices": license::MAX_DEVICES,
+        "store_ready": !license::PRODUCT_ID.is_empty(),
+    })
 }
 
 fn access_state() -> serde_json::Value {

@@ -14,7 +14,8 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 | First-run setup window: mic level check, model download progress, macOS Accessibility permission, practice box | Working on macOS. Opens on first launch; reopen from the tray menu with **Setup and test…** or `HUSHTYPE_SETUP=1`. Windows uses WebView2, which ships with Windows 11 and current Windows 10. **Not yet run on a Windows PC.** |
 | Settings window: shortcut recorder, hold or toggle mode, model cards, language, recording bar switch, words & names, replacements, history with Copy | Working on macOS. Saves straight away, with no restart. |
 | Mac app (`scripts/build-mac.sh` → `dist/Hushtype.app`) | Own icon, microphone prompt, menu-bar only. Ad-hoc signed for testing on this Mac; not notarized. |
-| Installer, Windows icon, code signing, license keys | Not started |
+| Free trial and license keys: 14-day trial, then dictation pauses until a Gumroad key is entered (License tab in Settings). Keys are checked online once when activated and quietly every 30 days; dictation never needs the internet. One key works on up to 5 computers (Windows or Mac) | Built and unit-tested. **Needs a Gumroad product:** build with `HUSHTYPE_GUMROAD_PRODUCT_ID=… HUSHTYPE_BUY_URL=…`. Without them, keys can't be checked and Buy opens gumroad.com. |
+| Installer, Windows icon, code signing | Not started |
 
 ## The pill
 ![Listening](docs/pill-1-listening.png)
@@ -31,6 +32,19 @@ Preview every state without speaking: `HUSHTYPE_DEMO=1 cargo run --release`, or 
 ![General](docs/settings-general.png)
 ![Words & names](docs/settings-words.png)
 ![History](docs/settings-history.png)
+
+## License
+![Trial](docs/license-trial.png)
+![Trial ended](docs/license-expired.png)
+
+The trial and key are stored in `license.json` next to the history file. To try the "trial ended" screen, set `first_run` in that file to a date more than 14 days ago and restart the app.
+
+Build a store-connected version:
+```sh
+HUSHTYPE_GUMROAD_PRODUCT_ID=xxxx HUSHTYPE_BUY_URL=https://you.gumroad.com/l/hushtype ./scripts/build-mac.sh
+HUSHTYPE_GUMROAD_PRODUCT_ID=xxxx HUSHTYPE_BUY_URL=https://you.gumroad.com/l/hushtype ./scripts/build-windows.sh
+```
+On Gumroad, turn on **Generate a unique license key per sale** for the product; the product id is shown there.
 
 ## Use
 - **Hotkey:** default `Ctrl+Shift+Space`. Hold it to talk, or set `"mode": "toggle"` to press once to start and again to stop.
