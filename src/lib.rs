@@ -4,4 +4,5 @@ pub mod config;
 pub mod engine;
 pub mod models;
 pub mod paste;
+pub mod pillview;
 pub mod text;

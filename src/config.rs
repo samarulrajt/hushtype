@@ -20,6 +20,8 @@ pub struct Config {
     /// Names and jargon to bias recognition toward.
     pub vocabulary: Vec<String>,
     pub replacements: Vec<Replacement>,
+    /// Show the on-screen bar while listening and after inserting.
+    pub show_pill: bool,
 }
 
 impl Default for Config {
@@ -31,6 +33,7 @@ impl Default for Config {
             language: "en".into(),
             vocabulary: vec![],
             replacements: vec![],
+            show_pill: true,
         }
     }
 }

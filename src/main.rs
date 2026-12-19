@@ -2,8 +2,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+mod pill;
+
 use hushtype::{audio, config::{self, Config}, engine::Engine, models, paste, text};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Instant;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -16,6 +19,10 @@ enum Status {
     Idle,
     Recording,
     Working,
+    /// Text was inserted; carries the word count.
+    Done(usize),
+    /// The recording was too short, silent, or only noise.
+    NothingHeard,
     Error(String),
 }
 
@@ -56,7 +63,9 @@ fn main() {
     });
     let (tx, rx) = mpsc::channel::<Cmd>();
     let worker_proxy = proxy.clone();
-    std::thread::spawn(move || worker(rx, worker_proxy));
+    let level = Arc::new(AtomicU32::new(0));
+    let worker_level = level.clone();
+    std::thread::spawn(move || worker(rx, worker_proxy, worker_level));
 
     let hotkeys = GlobalHotKeyManager::new().expect("hotkey system unavailable");
     let mut hotkey = register(&hotkeys, &cfg, None, &proxy);
@@ -68,9 +77,10 @@ fn main() {
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
     let mut tray: Option<TrayIcon> = None;
     let mut recording = false;
+    let mut pill: Option<pill::Pill> = None;
+    let mut quit = false;
 
-    event_loop.run(move |event, _, flow| {
-        *flow = ControlFlow::Wait;
+    event_loop.run(move |event, target, flow| {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 let menu = Menu::new();
@@ -90,6 +100,20 @@ fn main() {
                     .build()
                     .map_err(|e| eprintln!("tray: {e}"))
                     .ok();
+                pill = pill::Pill::new(target).map_err(|e| eprintln!("pill: {e:#}")).ok();
+                if std::env::var_os("HUSHTYPE_DEMO").is_some() {
+                    demo(proxy.clone(), level.clone());
+                }
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                if let Some(p) = &mut pill {
+                    p.tick(f32::from_bits(level.load(Ordering::Relaxed)));
+                }
+            }
+            Event::RedrawRequested(id) => {
+                if let Some(p) = pill.as_mut().filter(|p| p.id() == id) {
+                    p.redraw();
+                }
             }
             Event::UserEvent(UserEvent::Hotkey(e)) => {
                 if Some(e.id) != hotkey.map(|h| h.id()) {
@@ -110,7 +134,7 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
                 if e.id == quit_item.id() {
-                    *flow = ControlFlow::Exit;
+                    quit = true;
                 } else if e.id == settings_item.id() {
                     if let Ok(p) = config::config_path() {
                         open_in_editor(&p);
@@ -135,8 +159,19 @@ fn main() {
                     Status::Idle => ("Ready".to_string(), [60, 170, 90]),
                     Status::Recording => ("Listening…".to_string(), [220, 50, 50]),
                     Status::Working => ("Transcribing…".to_string(), [230, 160, 20]),
+                    Status::Done(_) | Status::NothingHeard => ("Ready".to_string(), [60, 170, 90]),
                     Status::Error(m) => (format!("Error: {m}"), [120, 120, 120]),
                 };
+                if let Some(p) = pill.as_mut().filter(|_| cfg.show_pill) {
+                    match &s {
+                        Status::Recording => p.listening(),
+                        Status::Working => p.working(),
+                        Status::Done(n) => p.done(*n),
+                        Status::NothingHeard => p.nothing_heard(),
+                        Status::Error(m) => p.error(m),
+                        Status::Idle | Status::Loading(_) => p.idle(),
+                    }
+                }
                 status_item.set_text(&label);
                 if let Some(t) = &tray {
                     let _ = t.set_icon(Some(icon(rgb)));
@@ -145,6 +180,13 @@ fn main() {
             }
             _ => {}
         }
+        *flow = if quit {
+            ControlFlow::Exit
+        } else if let Some(t) = pill.as_ref().and_then(|p| p.next_wake()) {
+            ControlFlow::WaitUntil(t)
+        } else {
+            ControlFlow::Wait
+        };
     });
 }
 
@@ -167,7 +209,7 @@ fn register(m: &GlobalHotKeyManager, c: &Config, old: Option<HotKey>, proxy: &Ev
     }
 }
 
-fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>) {
+fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, level: Arc<AtomicU32>) {
     let send = |s: Status| {
         let _ = proxy.send_event(UserEvent::Status(s));
     };
@@ -192,7 +234,8 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>) {
                 if rec.is_some() || engine.is_none() {
                     continue;
                 }
-                match audio::Recorder::start() {
+                level.store(0, Ordering::Relaxed);
+                match audio::Recorder::start(level.clone()) {
                     Ok(r) => {
                         rec = Some((r, Instant::now()));
                         send(Status::Recording);
@@ -205,22 +248,22 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>) {
                 let pcm = r.finish();
                 let Some(eng) = &engine else { continue };
                 if started.elapsed().as_millis() < 300 || audio::rms(&pcm) < 0.003 {
-                    send(Status::Idle);
+                    send(Status::NothingHeard);
                     continue;
                 }
                 send(Status::Working);
                 match eng.transcribe(&pcm, cfg.language(), &cfg.vocabulary) {
                     Ok(raw) => {
                         let out = text::finish_with_vocabulary(&raw, &cfg.replacements, &cfg.vocabulary);
-                        if text::is_silence_hallucination(&out) && audio::rms(&pcm) < 0.02 {
-                            send(Status::Idle);
+                        if out.is_empty() || (text::is_silence_hallucination(&out) && audio::rms(&pcm) < 0.02) {
+                            send(Status::NothingHeard);
                             continue;
                         }
                         if let Err(e) = paste::insert(&format!("{out} ")) {
                             send(Status::Error(format!("{e:#}")));
                             continue;
                         }
-                        send(Status::Idle);
+                        send(Status::Done(out.split_whitespace().count()));
                     }
                     Err(e) => send(Status::Error(format!("{e:#}"))),
                 }
@@ -291,4 +334,29 @@ fn open_in_editor(path: &std::path::Path) {
     let _ = std::process::Command::new("open").arg("-t").arg(path).spawn();
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
+/// HUSHTYPE_DEMO=1: play every pill state once, with a fake voice level, for screenshots and UI work.
+fn demo(proxy: EventLoopProxy<UserEvent>, level: Arc<AtomicU32>) {
+    std::thread::spawn(move || {
+        let send = |s| {
+            let _ = proxy.send_event(UserEvent::Status(s));
+        };
+        let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        pause(2500);
+        send(Status::Recording);
+        for i in 0..150u32 {
+            let t = i as f32 * 0.21;
+            let v = 0.02 + 0.12 * ((t.sin() * (t * 0.37).cos()).abs());
+            level.store(v.to_bits(), Ordering::Relaxed);
+            pause(40);
+        }
+        send(Status::Working);
+        pause(1500);
+        send(Status::Done(23));
+        pause(2500);
+        send(Status::NothingHeard);
+        pause(2500);
+        send(Status::Error("Microphone is in use by another app".into()));
+    });
 }

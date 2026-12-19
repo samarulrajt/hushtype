@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const TARGET_RATE: u32 = 16_000;
@@ -15,7 +16,8 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn start() -> Result<Self> {
+    /// Start recording. `level` receives the live input level (RMS, as f32 bits) for the on-screen meter.
+    pub fn start(level: Arc<AtomicU32>) -> Result<Self> {
         let host = cpal::default_host();
         let device = host.default_input_device().context("No microphone found")?;
         let config = device.default_input_config().context("Microphone has no usable format")?;
@@ -23,11 +25,11 @@ impl Recorder {
         let channels = config.channels() as usize;
         let buf = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate as usize * 30)));
         let stream = match config.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, config.into(), channels, buf.clone())?,
-            SampleFormat::I16 => build::<i16>(&device, config.into(), channels, buf.clone())?,
-            SampleFormat::I32 => build::<i32>(&device, config.into(), channels, buf.clone())?,
-            SampleFormat::U16 => build::<u16>(&device, config.into(), channels, buf.clone())?,
-            SampleFormat::I8 => build::<i8>(&device, config.into(), channels, buf.clone())?,
+            SampleFormat::F32 => build::<f32>(&device, config.into(), channels, buf.clone(), level.clone())?,
+            SampleFormat::I16 => build::<i16>(&device, config.into(), channels, buf.clone(), level.clone())?,
+            SampleFormat::I32 => build::<i32>(&device, config.into(), channels, buf.clone(), level.clone())?,
+            SampleFormat::U16 => build::<u16>(&device, config.into(), channels, buf.clone(), level.clone())?,
+            SampleFormat::I8 => build::<i8>(&device, config.into(), channels, buf.clone(), level.clone())?,
             f => return Err(anyhow!("Unsupported microphone format {f}")),
         };
         stream.play().context("Could not start the microphone")?;
@@ -47,6 +49,7 @@ fn build<T>(
     config: cpal::StreamConfig,
     channels: usize,
     buf: Arc<Mutex<Vec<f32>>>,
+    level: Arc<AtomicU32>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample,
@@ -56,10 +59,12 @@ where
         config,
         move |data: &[T], _| {
             if let Ok(mut b) = buf.lock() {
+                let start = b.len();
                 for frame in data.chunks(channels.max(1)) {
                     let sum: f32 = frame.iter().map(|s| s.to_sample::<f32>()).sum();
                     b.push(sum / frame.len() as f32);
                 }
+                level.store(rms(&b[start..]).to_bits(), Ordering::Relaxed);
             }
         },
         |e| eprintln!("microphone error: {e}"),
