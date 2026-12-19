@@ -16,15 +16,15 @@ pub const RECHECK_DAYS: u64 = 30;
 pub const MAX_DEVICES: u64 = 5;
 const DAY: u64 = 86_400;
 
-/// Gumroad product id (Product → Content → License key → "product_id"). Set when building.
+/// Gumroad product id; override with HUSHTYPE_GUMROAD_PRODUCT_ID when building.
 pub const PRODUCT_ID: &str = match option_env!("HUSHTYPE_GUMROAD_PRODUCT_ID") {
     Some(s) => s,
-    None => "",
+    None => "5Jid7TbOYVRnYd0qBQnFgQ==",
 };
 /// Where "Buy" goes.
 pub const BUY_URL: &str = match option_env!("HUSHTYPE_BUY_URL") {
     Some(s) => s,
-    None => "https://gumroad.com/",
+    None => "https://ideatoreels.gumroad.com/l/fqvil",
 };
 const VERIFY_URL: &str = "https://api.gumroad.com/v2/licenses/verify";
 
