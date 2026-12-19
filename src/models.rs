@@ -19,6 +19,8 @@ pub const CATALOG: &[Model] = &[
     Model { id: "small.en", label: "Accurate (English)", file: "ggml-small.en.bin", size_mb: 466 },
     Model { id: "small", label: "Accurate (99 languages)", file: "ggml-small.bin", size_mb: 466 },
     Model { id: "large-v3-turbo-q5", label: "Best (99 languages)", file: "ggml-large-v3-turbo-q5_0.bin", size_mb: 547 },
+    Model { id: "medium-q5", label: "Medium (99 languages)", file: "ggml-medium-q5_0.bin", size_mb: 539 },
+    Model { id: "large-v3-q5", label: "Large (99 languages)", file: "ggml-large-v3-q5_0.bin", size_mb: 1081 },
 ];
 
 pub fn find(id: &str) -> Option<&'static Model> {

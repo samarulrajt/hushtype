@@ -26,6 +26,8 @@ pub struct Config {
     pub setup_done: bool,
     /// Keep recent dictations (on this computer only) in the History tab.
     pub keep_history: bool,
+    /// Model used for live movie subtitles (needs one that can translate; "turbo" can't).
+    pub subtitle_model: String,
 }
 
 impl Default for Config {
@@ -40,6 +42,7 @@ impl Default for Config {
             show_pill: true,
             setup_done: false,
             keep_history: true,
+            subtitle_model: "medium-q5".into(),
         }
     }
 }

@@ -3,6 +3,8 @@
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 mod pill;
+mod subtitles;
+mod sysaudio;
 mod webwin;
 
 use hushtype::{audio, config::{self, Config}, engine::Engine, history, license, models, paste, text};
@@ -42,6 +44,15 @@ enum UserEvent {
     Activated(Result<license::State, String>),
     /// Result of the quiet monthly key re-check.
     Rechecked(license::State),
+    /// From the live-subtitles thread, tagged with its run number.
+    Sub(u64, subtitles::SubMsg),
+}
+
+/// A live-subtitles session: its floating window and the flag that stops its thread.
+struct SubsRun {
+    id: u64,
+    win: webwin::WebWindow,
+    stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
 enum Cmd {
@@ -87,6 +98,9 @@ fn main() {
     let hint_item = MenuItem::new(hint(&cfg), false, None);
     let setup_item = MenuItem::new("Setup and test…", true, None);
     let settings_item = MenuItem::new("Settings…", true, None);
+    let subs_item = MenuItem::new("Start movie subtitles", true, None);
+    let mut subs: Option<SubsRun> = None;
+    let mut subs_runs: u64 = 0;
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
     let mut lic = license::load();
     let license_item = MenuItem::new(lic.access(license::now()).label(), true, None);
@@ -112,6 +126,8 @@ fn main() {
                     &hint_item,
                     &license_item,
                     &PredefinedMenuItem::separator(),
+                    &subs_item,
+                    &PredefinedMenuItem::separator(),
                     &setup_item,
                     &settings_item,
                     &PredefinedMenuItem::separator(),
@@ -130,6 +146,10 @@ fn main() {
                 }
                 if !cfg.setup_done || std::env::var_os("HUSHTYPE_SETUP").is_some() {
                     setup_win = open_setup(target, &proxy);
+                }
+                if std::env::var_os("HUSHTYPE_SUBTITLES").is_some() {
+                    // Test switch: start live subtitles at launch, as if chosen from the menu.
+                    let _ = proxy.send_event(UserEvent::Menu(MenuEvent { id: subs_item.id().clone() }));
                 }
                 if lic.needs_recheck(license::now()) {
                     let (s, p) = (lic.clone(), proxy.clone());
@@ -216,6 +236,32 @@ fn main() {
             Event::UserEvent(UserEvent::Menu(e)) => {
                 if e.id == quit_item.id() {
                     quit = true;
+                } else if e.id == subs_item.id() {
+                    if let Some(run) = subs.take().filter(|r| !r.stop.load(Ordering::Relaxed)) {
+                        run.stop.store(true, Ordering::Relaxed);
+                        subs_item.set_text("Start movie subtitles");
+                    } else if !lic.access(license::now()).can_dictate() {
+                        settings_tab = Some("license");
+                        if settings_win.is_none() {
+                            settings_win = open_settings(target, &proxy);
+                        }
+                    } else {
+                        match webwin::WebWindow::open_overlay(target, include_str!("ui/subtitles.html"), subtitle_rect(target)) {
+                            Ok(win) => {
+                                subs_runs += 1;
+                                let (id, stop) = (subs_runs, Arc::new(std::sync::atomic::AtomicBool::new(false)));
+                                let (p, st, model) = (proxy.clone(), stop.clone(), cfg.subtitle_model.clone());
+                                std::thread::spawn(move || {
+                                    subtitles::run(model, st, |m| {
+                                        let _ = p.send_event(UserEvent::Sub(id, m));
+                                    })
+                                });
+                                subs = Some(SubsRun { id, win, stop });
+                                subs_item.set_text("Stop movie subtitles");
+                            }
+                            Err(e) => eprintln!("subtitles window: {e:#}"),
+                        }
+                    }
                 } else if e.id == setup_item.id() {
                     match &setup_win {
                         Some(w) => w.focus(),
@@ -340,6 +386,32 @@ fn main() {
                     w.call("license", &d);
                 }
             }
+            Event::UserEvent(UserEvent::Sub(id, m)) => {
+                let Some(run) = subs.as_ref().filter(|r| r.id == id) else { return };
+                match m {
+                    subtitles::SubMsg::Line(t) => {
+                        if std::env::var_os("HUSHTYPE_SUBTITLES").is_some() {
+                            eprintln!("subtitle: {t}");
+                        }
+                        run.win.call("line", &json!(t))
+                    }
+                    subtitles::SubMsg::Status(t) => run.win.call("status", &json!({"text": t, "keep": t.contains('%') || t.starts_with("Loading")})),
+                    subtitles::SubMsg::Error(t) => {
+                        if t.contains("Screen & System Audio Recording") {
+                            sysaudio::open_permission_settings();
+                        }
+                        run.win.call("status", &json!({"text": t, "error": true, "keep": true}));
+                        run.stop.store(true, Ordering::Relaxed);
+                        subs_item.set_text("Start movie subtitles");
+                        let p = proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(12));
+                            let _ = p.send_event(UserEvent::Sub(id, subtitles::SubMsg::Close));
+                        });
+                    }
+                    subtitles::SubMsg::Close => subs = None,
+                }
+            }
             Event::UserEvent(UserEvent::Rechecked(s)) => {
                 lic = s;
                 license_item.set_text(lic.access(license::now()).label());
@@ -440,6 +512,16 @@ fn settings_payload(cfg: &Config, model_state: &serde_json::Value) -> serde_json
         .collect();
     let platform = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
     json!({"config": cfg, "models": models, "platform": platform, "modelStatus": model_state["text"]})
+}
+
+/// Bottom of the main screen, 80% wide: where TV subtitles sit.
+fn subtitle_rect(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>) -> (f64, f64, f64, f64) {
+    let Some(m) = target.primary_monitor() else { return (100.0, 600.0, 1000.0, 220.0) };
+    let scale = m.scale_factor();
+    let size = m.size().to_logical::<f64>(scale);
+    let pos = m.position().to_logical::<f64>(scale);
+    let (w, h) = (size.width * 0.8, 220.0);
+    (pos.x + (size.width - w) / 2.0, pos.y + size.height - h - 70.0, w, h)
 }
 
 fn license_payload(l: &license::State) -> serde_json::Value {

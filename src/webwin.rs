@@ -31,6 +31,36 @@ impl WebWindow {
         Ok(Self { window, webview })
     }
 
+    /// A see-through, click-through strip that floats over everything, including full-screen
+    /// video, for live subtitles. `rect` is (x, y, width, height) in logical pixels.
+    pub fn open_overlay<T: 'static>(target: &EventLoopWindowTarget<T>, html: &str, rect: (f64, f64, f64, f64)) -> anyhow::Result<Self> {
+        let window = WindowBuilder::new()
+            .with_title("Hushtype subtitles")
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top(true)
+            .with_focusable(false)
+            .with_resizable(false)
+            .with_visible_on_all_workspaces(true)
+            .with_inner_size(LogicalSize::new(rect.2, rect.3))
+            .with_position(tao::dpi::LogicalPosition::new(rect.0, rect.1))
+            .build(target)?;
+        let _ = window.set_ignore_cursor_events(true);
+        #[cfg(target_os = "macos")]
+        unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            use tao::platform::macos::WindowExtMacOS;
+            let w = window.ns_window() as *mut AnyObject;
+            // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary: shows over full-screen apps.
+            let behavior: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+            let _: () = msg_send![w, setCollectionBehavior: behavior];
+            let _: () = msg_send![w, setLevel: 1000isize]; // above full-screen video
+            let _: () = msg_send![w, setHasShadow: false];
+        }
+        let webview = wry::WebViewBuilder::new().with_transparent(true).with_html(html).build(&window)?;
+        Ok(Self { window, webview })
+    }
+
     pub fn id(&self) -> WindowId {
         self.window.id()
     }

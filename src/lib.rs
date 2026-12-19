@@ -7,4 +7,5 @@ pub mod license;
 pub mod models;
 pub mod paste;
 pub mod pillview;
+pub mod segmenter;
 pub mod text;

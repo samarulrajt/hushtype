@@ -15,6 +15,7 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 | Settings window: shortcut recorder, hold or toggle mode, model cards, language, recording bar switch, words & names, replacements, history with Copy | Working on macOS. Saves straight away, with no restart. |
 | Mac app (`scripts/build-mac.sh` → `dist/Hushtype.app`) | Own icon, microphone prompt, menu-bar only. Ad-hoc signed for testing on this Mac; not notarized. |
 | Free trial and license keys: 14-day trial, then dictation pauses until a Gumroad key is entered (License tab in Settings). Keys are checked online once when activated and quietly every 30 days; dictation never needs the internet. One key works on up to 5 computers (Windows or Mac) | Built and unit-tested. Connected to the draft Gumroad product (unpublished). Override with `HUSHTYPE_GUMROAD_PRODUCT_ID` / `HUSHTYPE_BUY_URL` when building. |
+| Live movie subtitles (menu → **Start movie subtitles**): listens to what the computer plays (macOS ScreenCaptureKit, Windows WASAPI loopback), cuts it at pauses, translates any language to English with Whisper `medium-q5`, and shows two lines in a click-through strip over full-screen video. Nothing is saved | Working on macOS (Tamil/Hindi/English clips through the speakers came out correctly, about 2 s after each sentence). Windows builds; **not yet run on a Windows PC**. Next: subtitles in other languages (Tamil etc.) with an M2M100 translation model |
 | Installer, Windows icon, code signing | Not started |
 
 ## The pill
@@ -45,6 +46,11 @@ HUSHTYPE_GUMROAD_PRODUCT_ID=xxxx HUSHTYPE_BUY_URL=https://you.gumroad.com/l/hush
 HUSHTYPE_GUMROAD_PRODUCT_ID=xxxx HUSHTYPE_BUY_URL=https://you.gumroad.com/l/hushtype ./scripts/build-windows.sh
 ```
 On Gumroad, turn on **Generate a unique license key per sale** for the product; the product id is shown there.
+
+## Live subtitles
+![Subtitles](docs/subtitles.png)
+
+Test without the menu: `HUSHTYPE_SUBTITLES=1 ./target/release/hushtype` starts subtitles at launch and also prints each line.
 
 ## Use
 - **Hotkey:** default `Ctrl+Shift+Space`. Hold it to talk, or set `"mode": "toggle"` to press once to start and again to stop.

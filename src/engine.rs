@@ -20,6 +20,15 @@ impl Engine {
     /// Transcribe 16 kHz mono audio. `language` is an ISO code like "en", or None to auto-detect.
     /// `vocabulary` biases recognition towards names and jargon the user listed.
     pub fn transcribe(&self, audio: &[f32], language: Option<&str>, vocabulary: &[String]) -> Result<String> {
+        self.run(audio, language, vocabulary, false)
+    }
+
+    /// Speech in any language, written out in English (Whisper's built-in translation).
+    pub fn translate(&self, audio: &[f32], language: Option<&str>) -> Result<String> {
+        self.run(audio, language, &[], true)
+    }
+
+    fn run(&self, audio: &[f32], language: Option<&str>, vocabulary: &[String], translate: bool) -> Result<String> {
         // whisper.cpp needs at least ~1 s of audio; pad short clips with silence.
         let min = crate::audio::TARGET_RATE as usize * 11 / 10;
         let mut padded;
@@ -36,6 +45,7 @@ impl Engine {
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
         p.set_n_threads(threads as i32);
         p.set_language(language);
+        p.set_translate(translate);
         p.set_no_context(true);
         p.set_suppress_blank(true);
         p.set_print_progress(false);

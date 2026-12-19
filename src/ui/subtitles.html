@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; padding-bottom: 6px;
+         font: 600 30px/1.3 -apple-system, "Segoe UI", "Nirmala UI", "Tamil Sangam MN", system-ui, sans-serif; color: #fff; }
+  .line { max-width: 94%; text-align: center; background: rgba(0, 0, 0, 0.72); border-radius: 10px; padding: 6px 16px;
+          text-shadow: 0 1px 2px #000; transition: opacity .5s; }
+  .line.old { opacity: .75; font-size: 26px; }
+  .status { font: 500 16px -apple-system, "Segoe UI", system-ui, sans-serif; background: rgba(0, 0, 0, 0.6); color: #d6d9e0;
+            border-radius: 999px; padding: 5px 14px; display: flex; align-items: center; gap: 8px; }
+  .status i { width: 9px; height: 9px; border-radius: 50%; background: #3caa5a; display: inline-block; }
+  .status.err { color: #ffd2d2; } .status.err i { background: #e04545; }
+  .gone { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="lines" style="display:flex;flex-direction:column;align-items:center;gap:6px;width:100%"></div>
+<div class="status" id="status"><i></i><span id="status-text">Subtitles on</span></div>
+<script>
+const lines = document.getElementById('lines');
+const st = document.getElementById('status');
+let statusTimer = null;
+function setStatus(text, err, keep) {
+  document.getElementById('status-text').textContent = text;
+  st.classList.toggle('err', !!err); st.classList.remove('gone');
+  clearTimeout(statusTimer);
+  if (!keep) statusTimer = setTimeout(() => st.classList.add('gone'), 4000);
+}
+window.hush = {
+  line(text) {
+    [...lines.children].forEach((el) => el.classList.add('old'));
+    while (lines.children.length >= 2) lines.firstChild.remove();
+    const d = document.createElement('div'); d.className = 'line'; d.textContent = text;
+    lines.appendChild(d);
+    // Fade a subtitle out after a while if nothing new is said.
+    const words = text.split(/\s+/).length;
+    setTimeout(() => { d.classList.add('gone'); setTimeout(() => d.remove(), 600); }, Math.min(9000, 3500 + words * 350));
+    st.classList.add('gone');
+  },
+  status(s) { setStatus(s.text, s.error, s.keep); },
+};
+setStatus('Subtitles on · listening to your computer\u2019s sound', false, true);
+</script>
+</body>
+</html>

@@ -27,6 +27,20 @@ impl Recorder {
         let host = cpal::default_host();
         let device = host.default_input_device().context("No microphone found")?;
         let config = device.default_input_config().context("Microphone has no usable format")?;
+        Self::start_on(&device, config, level)
+    }
+
+    /// Windows: record whatever the speakers are playing (WASAPI loopback), for live subtitles.
+    #[cfg(windows)]
+    pub fn loopback(level: Arc<AtomicU32>) -> Result<Self> {
+        let host = cpal::default_host();
+        let device = host.default_output_device().context("No speakers or headphones found")?;
+        let config = device.default_output_config().context("Speakers have no usable format")?;
+        Self::start_on(&device, config, level)
+    }
+
+    fn start_on(device: &cpal::Device, config: cpal::SupportedStreamConfig, level: Arc<AtomicU32>) -> Result<Self> {
+        let device = device.clone();
         let rate = config.sample_rate();
         let channels = config.channels() as usize;
         let buf = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate as usize * 30)));
@@ -36,10 +50,16 @@ impl Recorder {
             SampleFormat::I32 => build::<i32>(&device, config.into(), channels, buf.clone(), level.clone())?,
             SampleFormat::U16 => build::<u16>(&device, config.into(), channels, buf.clone(), level.clone())?,
             SampleFormat::I8 => build::<i8>(&device, config.into(), channels, buf.clone(), level.clone())?,
-            f => return Err(anyhow!("Unsupported microphone format {f}")),
+            f => return Err(anyhow!("Unsupported audio format {f}")),
         };
-        stream.play().context("Could not start the microphone")?;
+        stream.play().context("Could not start recording")?;
         Ok(Self { stream, buf, rate })
+    }
+
+    /// What has been recorded since the last call, as 16 kHz mono. Keeps recording.
+    pub fn take(&self) -> Vec<f32> {
+        let samples = std::mem::take(&mut *self.buf.lock().unwrap());
+        resample(&samples, self.rate, TARGET_RATE)
     }
 
     /// Stop recording and return 16 kHz mono samples.
