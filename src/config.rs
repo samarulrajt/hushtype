@@ -22,6 +22,8 @@ pub struct Config {
     pub replacements: Vec<Replacement>,
     /// Show the on-screen bar while listening and after inserting.
     pub show_pill: bool,
+    /// Set when the user finishes the first-run setup window.
+    pub setup_done: bool,
 }
 
 impl Default for Config {
@@ -34,6 +36,7 @@ impl Default for Config {
             vocabulary: vec![],
             replacements: vec![],
             show_pill: true,
+            setup_done: false,
         }
     }
 }

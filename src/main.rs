@@ -3,11 +3,13 @@
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 mod pill;
+mod setup;
 
 use hushtype::{audio, config::{self, Config}, engine::Engine, models, paste, text};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use serde_json::json;
+use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -15,7 +17,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 #[derive(Debug, Clone)]
 enum Status {
-    Loading(String),
+    /// Model download or load in progress: message and download percent.
+    Loading(String, Option<u64>),
     Idle,
     Recording,
     Working,
@@ -31,12 +34,16 @@ enum UserEvent {
     Hotkey(GlobalHotKeyEvent),
     Menu(MenuEvent),
     Status(Status),
+    /// A message from the setup page.
+    Setup(String),
 }
 
 enum Cmd {
     Start,
     Stop,
     Reload,
+    /// Run the microphone without dictating, so the setup page can show a level meter.
+    MicTest(bool),
 }
 
 fn main() {
@@ -72,6 +79,7 @@ fn main() {
 
     let status_item = MenuItem::new("Starting…", false, None);
     let hint_item = MenuItem::new(hint(&cfg), false, None);
+    let setup_item = MenuItem::new("Setup and test…", true, None);
     let settings_item = MenuItem::new("Open settings…", true, None);
     let reload_item = MenuItem::new("Reload settings", true, None);
     let quit_item = MenuItem::new("Quit Hushtype", true, None);
@@ -79,6 +87,11 @@ fn main() {
     let mut recording = false;
     let mut pill: Option<pill::Pill> = None;
     let mut quit = false;
+    let mut setup_win: Option<setup::Setup> = None;
+    // Latest model state, replayed to the setup page when it opens.
+    let mut model_state = json!({"text": "Starting…", "pct": 0, "ready": false});
+    let mut model_ready = false;
+    let mut ticks: u64 = 0;
 
     event_loop.run(move |event, target, flow| {
         match event {
@@ -88,6 +101,7 @@ fn main() {
                     &status_item,
                     &hint_item,
                     &PredefinedMenuItem::separator(),
+                    &setup_item,
                     &settings_item,
                     &reload_item,
                     &PredefinedMenuItem::separator(),
@@ -104,10 +118,28 @@ fn main() {
                 if std::env::var_os("HUSHTYPE_DEMO").is_some() {
                     demo(proxy.clone(), level.clone());
                 }
+                if !cfg.setup_done || std::env::var_os("HUSHTYPE_SETUP").is_some() {
+                    setup_win = open_setup(target, &proxy);
+                }
+            }
+            Event::WindowEvent { window_id, event: tao::event::WindowEvent::CloseRequested, .. } => {
+                if setup_win.as_ref().is_some_and(|w| w.id() == window_id) {
+                    setup_win = None;
+                    let _ = tx.send(Cmd::MicTest(false));
+                }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                let lvl = f32::from_bits(level.load(Ordering::Relaxed));
                 if let Some(p) = &mut pill {
-                    p.tick(f32::from_bits(level.load(Ordering::Relaxed)));
+                    p.tick(lvl);
+                }
+                if let Some(w) = &setup_win {
+                    ticks += 1;
+                    let mut st = json!({"mic": {"level": hushtype::pillview::bar_level(lvl)}});
+                    if ticks % 20 == 0 {
+                        st["access"] = access_state();
+                    }
+                    w.push(&st);
                 }
             }
             Event::RedrawRequested(id) => {
@@ -135,6 +167,10 @@ fn main() {
             Event::UserEvent(UserEvent::Menu(e)) => {
                 if e.id == quit_item.id() {
                     quit = true;
+                } else if e.id == setup_item.id() {
+                    if setup_win.is_none() {
+                        setup_win = open_setup(target, &proxy);
+                    }
                 } else if e.id == settings_item.id() {
                     if let Ok(p) = config::config_path() {
                         open_in_editor(&p);
@@ -153,9 +189,50 @@ fn main() {
                     }
                 }
             }
+            Event::UserEvent(UserEvent::Setup(msg)) => match msg.as_str() {
+                "ready" => {
+                    if let Some(w) = &setup_win {
+                        w.push(&json!({
+                            "hotkey": cfg.hotkey,
+                            "mic": {"level": 0, "name": audio::input_device_name()},
+                            "model": model_state,
+                            "access": access_state(),
+                        }));
+                    }
+                    let _ = tx.send(Cmd::MicTest(true));
+                }
+                "open_access" => setup::open_accessibility_settings(),
+                "finish" => {
+                    setup_win = None;
+                    let _ = tx.send(Cmd::MicTest(false));
+                    cfg.setup_done = true;
+                    if let Err(e) = cfg.save() {
+                        eprintln!("saving settings: {e:#}");
+                    }
+                }
+                _ => {}
+            },
             Event::UserEvent(UserEvent::Status(s)) => {
+                match &s {
+                    Status::Loading(m, pct) => model_state = json!({"text": m, "pct": pct.unwrap_or(100), "ready": false}),
+                    Status::Idle if !model_ready => {
+                        model_ready = true;
+                        model_state = json!({"text": "Ready · stored on this computer", "pct": 100, "ready": true});
+                    }
+                    Status::Error(m) if !model_ready => model_state = json!({"text": m, "pct": 0, "ready": false, "error": true}),
+                    _ => {}
+                }
+                if let Some(w) = &setup_win {
+                    w.push(&json!({"model": model_state}));
+                    match &s {
+                        Status::Done(n) => w.push(&json!({"dictated": n})),
+                        Status::NothingHeard => w.push(&json!({"heard": false})),
+                        Status::Error(m) if model_ready => w.push(&json!({"mic": {"level": 0, "error": m}})),
+                        _ => {}
+                    }
+                }
                 let (label, rgb) = match &s {
-                    Status::Loading(m) => (m.clone(), [150, 150, 150]),
+                    Status::Loading(m, _) => (m.clone(), [150, 150, 150]),
                     Status::Idle => ("Ready".to_string(), [60, 170, 90]),
                     Status::Recording => ("Listening…".to_string(), [220, 50, 50]),
                     Status::Working => ("Transcribing…".to_string(), [230, 160, 20]),
@@ -169,7 +246,7 @@ fn main() {
                         Status::Done(n) => p.done(*n),
                         Status::NothingHeard => p.nothing_heard(),
                         Status::Error(m) => p.error(m),
-                        Status::Idle | Status::Loading(_) => p.idle(),
+                        Status::Idle | Status::Loading(..) => p.idle(),
                     }
                 }
                 status_item.set_text(&label);
@@ -182,12 +259,27 @@ fn main() {
         }
         *flow = if quit {
             ControlFlow::Exit
+        } else if setup_win.is_some() {
+            ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50))
         } else if let Some(t) = pill.as_ref().and_then(|p| p.next_wake()) {
             ControlFlow::WaitUntil(t)
         } else {
             ControlFlow::Wait
         };
     });
+}
+
+fn open_setup(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<setup::Setup> {
+    let p = proxy.clone();
+    setup::Setup::open(target, move |m| {
+        let _ = p.send_event(UserEvent::Setup(m));
+    })
+    .map_err(|e| eprintln!("setup window: {e:#}"))
+    .ok()
+}
+
+fn access_state() -> serde_json::Value {
+    json!({"needed": cfg!(target_os = "macos"), "ok": setup::accessibility_ok()})
 }
 
 fn hint(c: &Config) -> String {
@@ -216,6 +308,8 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, level: Arc<
     let mut cfg = Config::load().unwrap_or_default();
     let mut engine = load_engine(&cfg, &send);
     let mut rec: Option<(audio::Recorder, Instant)> = None;
+    let mut _mic_test: Option<audio::Recorder> = None;
+    let mut mic_test_wanted = false;
 
     for cmd in rx {
         match cmd {
@@ -230,10 +324,21 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, level: Arc<
                     send(Status::Idle);
                 }
             }
+            Cmd::MicTest(on) => {
+                _mic_test = None;
+                mic_test_wanted = on;
+                if on && rec.is_none() {
+                    match audio::Recorder::start(level.clone()) {
+                        Ok(r) => _mic_test = Some(r),
+                        Err(e) => send(Status::Error(format!("{e:#}"))),
+                    }
+                }
+            }
             Cmd::Start => {
                 if rec.is_some() || engine.is_none() {
                     continue;
                 }
+                _mic_test = None; // one microphone stream at a time
                 level.store(0, Ordering::Relaxed);
                 match audio::Recorder::start(level.clone()) {
                     Ok(r) => {
@@ -246,6 +351,9 @@ fn worker(rx: mpsc::Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, level: Arc<
             Cmd::Stop => {
                 let Some((r, started)) = rec.take() else { continue };
                 let pcm = r.finish();
+                if mic_test_wanted {
+                    _mic_test = audio::Recorder::start(level.clone()).ok();
+                }
                 let Some(eng) = &engine else { continue };
                 if started.elapsed().as_millis() < 300 || audio::rms(&pcm) < 0.003 {
                     send(Status::NothingHeard);
@@ -289,7 +397,7 @@ fn load_engine(cfg: &Config, send: &impl Fn(Status)) -> Option<Engine> {
         let pct = if total > 0 { done * 100 / total } else { 0 };
         if pct != last {
             last = pct;
-            send(Status::Loading(format!("Downloading {} model… {pct}%", m.label)));
+            send(Status::Loading(format!("Downloading {} model… {pct}% of {} MB", m.label, m.size_mb), Some(pct)));
         }
     });
     let path = match path {
@@ -299,7 +407,7 @@ fn load_engine(cfg: &Config, send: &impl Fn(Status)) -> Option<Engine> {
             return None;
         }
     };
-    send(Status::Loading(format!("Loading {} model…", m.label)));
+    send(Status::Loading(format!("Loading {} model…", m.label), None));
     match Engine::load(&path) {
         Ok(e) => {
             send(Status::Idle);

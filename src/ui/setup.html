@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome to Hushtype</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: #16181d; background: #ffffff; user-select: none; }
+  main { padding: 22px 26px 18px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+  h1 .dot { width: 14px; height: 14px; border-radius: 50%; background: #3caa5a; }
+  p.lead { margin: 0; color: #4a4f5a; }
+  .step { border: 1px solid #e3e5ea; border-radius: 10px; padding: 12px 14px; display: flex; gap: 14px; align-items: flex-start; }
+  .step.hidden { display: none; }
+  .badge { flex: 0 0 28px; height: 28px; border-radius: 50%; border: 2px solid #c9ccd4; color: #5b6170; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .step.active .badge { border-color: #2563eb; color: #2563eb; }
+  .step.ok .badge { border-color: #3caa5a; background: #3caa5a; color: #fff; }
+  .step.bad .badge { border-color: #dc3232; background: #dc3232; color: #fff; }
+  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .title { font-weight: 600; }
+  .sub { color: #5b6170; font-size: 13px; }
+  .meter { height: 8px; border-radius: 4px; background: #e6e8ec; overflow: hidden; }
+  .meter > div { height: 100%; width: 0; background: #3caa5a; transition: width 60ms linear; }
+  .bar { height: 6px; border-radius: 3px; background: #e6e8ec; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #2563eb; }
+  button { font: inherit; border-radius: 8px; padding: 8px 14px; border: 1px solid #c9ccd4; background: #fff; color: #16181d; cursor: pointer; align-self: flex-start; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  textarea { font: inherit; width: 100%; border: 1px solid #c9ccd4; border-radius: 8px; padding: 10px 12px; resize: none; user-select: text; }
+  textarea:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
+  kbd { font: 600 12px ui-monospace, Menlo, Consolas, monospace; background: #f1f3f6; border: 1px solid #d6d8de; border-radius: 5px; padding: 1px 6px; }
+  .success { color: #2f8a4a; font-weight: 600; }
+  footer { display: flex; justify-content: space-between; align-items: center; }
+  .fine { color: #8a8f9a; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot" aria-hidden="true"></span>Welcome to Hushtype</h1>
+  <p class="lead">A few quick checks. Your voice is processed on this computer and never uploaded.</p>
+
+  <section class="step active" id="s-mic">
+    <div class="badge">1</div>
+    <div class="body">
+      <div class="title">Microphone</div>
+      <div class="sub" id="mic-sub">Say something — the bar should move.</div>
+      <div class="meter" aria-label="Microphone level"><div id="mic-level"></div></div>
+    </div>
+  </section>
+
+  <section class="step" id="s-model">
+    <div class="badge">2</div>
+    <div class="body">
+      <div class="title" id="model-title">Speech model</div>
+      <div class="bar"><div id="model-bar"></div></div>
+      <div class="sub" id="model-sub">Checking…</div>
+    </div>
+  </section>
+
+  <section class="step hidden" id="s-access">
+    <div class="badge">3</div>
+    <div class="body">
+      <div class="title">Allow typing into other apps</div>
+      <div class="sub" id="access-sub">macOS needs your OK before Hushtype can insert text. In the list, switch on the app that started Hushtype.</div>
+      <button id="access-btn" onclick="post('open_access')">Open Accessibility settings</button>
+    </div>
+  </section>
+
+  <section class="step" id="s-try">
+    <div class="badge" id="try-badge">3</div>
+    <div class="body">
+      <div class="title">Try it</div>
+      <label class="sub" for="try">Click in the box, hold <kbd id="hotkey">Ctrl+Shift+Space</kbd>, say <i>“Hello, this is my first dictation”</i>, then let go.</label>
+      <textarea id="try" rows="3"></textarea>
+      <div class="sub" id="try-sub"></div>
+    </div>
+  </section>
+
+  <footer>
+    <span class="fine">You can reopen this from the Hushtype menu.</span>
+    <button class="primary" id="finish" onclick="post('finish')">Finish setup</button>
+  </footer>
+</main>
+<script>
+  function post(m) { window.ipc.postMessage(m); }
+  const $ = (id) => document.getElementById(id);
+  let micHeard = false;
+  window.hush = {
+    state(s) {
+      if (s.hotkey) $('hotkey').textContent = s.hotkey;
+      if (s.mic) {
+        const pct = Math.round(Math.min(1, s.mic.level) * 100);
+        $('mic-level').style.width = pct + '%';
+        if (s.mic.error) { setStep('s-mic', 'bad'); $('mic-sub').textContent = s.mic.error; }
+        else {
+          if (pct > 25) micHeard = true;
+          $('mic-sub').textContent = (s.mic.name ? s.mic.name + ' · ' : '') + (micHeard ? 'hearing you' : 'say something — the bar should move');
+          setStep('s-mic', micHeard ? 'ok' : 'active');
+        }
+      }
+      if (s.model) {
+        $('model-bar').style.width = (s.model.pct || 0) + '%';
+        $('model-sub').textContent = s.model.text;
+        setStep('s-model', s.model.error ? 'bad' : s.model.ready ? 'ok' : 'active');
+      }
+      if (s.access) {
+        $('s-access').classList.toggle('hidden', !s.access.needed);
+        const tb = $('try-badge');
+        tb.dataset.n = s.access.needed ? '4' : '3';
+        if (!$('s-try').classList.contains('ok')) tb.textContent = tb.dataset.n;
+        if (s.access.needed) {
+          setStep('s-access', s.access.ok ? 'ok' : 'active');
+          $('access-sub').textContent = s.access.ok ? 'Allowed.' : 'macOS needs your OK before Hushtype can insert text. In the list, switch on the app that started Hushtype.';
+          $('access-btn').style.display = s.access.ok ? 'none' : '';
+        }
+      }
+      if (s.dictated !== undefined) {
+        setStep('s-try', 'ok');
+        $('try-sub').innerHTML = '';
+        const ok = document.createElement('span');
+        ok.className = 'success';
+        ok.textContent = 'It works — ' + s.dictated + (s.dictated === 1 ? ' word' : ' words') + ' inserted.';
+        $('try-sub').appendChild(ok);
+      }
+      if (s.heard === false) $('try-sub').textContent = "Didn't catch that. Hold the keys the whole time you talk.";
+    }
+  };
+  function setStep(id, cls) {
+    const el = $(id);
+    el.classList.remove('active', 'ok', 'bad');
+    el.classList.add(cls);
+    const b = el.querySelector('.badge');
+    b.textContent = cls === 'ok' ? '✓' : cls === 'bad' ? '!' : b.dataset.n;
+  }
+  document.querySelectorAll('.badge').forEach((b) => (b.dataset.n = b.textContent));
+  post('ready');
+</script>
+</body>
+</html>

@@ -11,6 +11,7 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 | Tray app: global hotkey (hold or toggle), paste into the focused app, restore the clipboard | Builds and runs on macOS (0% CPU idle, about 290 MB RAM with the base.en model). **Hotkey and paste not yet tested by hand.** |
 | Windows build | `scripts/build-windows.sh` cross-compiles `dist/hushtype.exe` on a Mac: 6.3 MB, no Visual C++ runtime needed, AVX2 CPUs (Intel 2013+, AMD 2015+). **Not yet run on a Windows PC.** The GitHub Actions workflow is blocked by an account billing lock. |
 | Recording pill: floating bar with live level and timer, then "Transcribing…" and "Inserted N words" / "Didn't catch that" / errors | Working on macOS: doesn't take focus, clicks pass through. Windows: rounded corners on Windows 11, shown without activating. **Not yet run on a Windows PC.** Turn it off with `"show_pill": false`. |
+| First-run setup window: mic level check, model download progress, macOS Accessibility permission, practice box | Working on macOS. Opens on first launch; reopen from the tray menu with **Setup and test…** or `HUSHTYPE_SETUP=1`. Windows uses WebView2, which ships with Windows 11 and current Windows 10. **Not yet run on a Windows PC.** |
 | Installer, code signing, license keys, settings window | Not started |
 
 ## The pill
@@ -19,6 +20,10 @@ Speech recognition runs on your computer with whisper.cpp. No audio leaves the m
 ![Inserted](docs/pill-3-done.png)
 
 Preview every state without speaking: `HUSHTYPE_DEMO=1 cargo run --release`, or render them to PNG with `cargo run --release --example pill_preview -- out/`.
+
+## First-run setup
+![Setup in progress](docs/setup-in-progress.png)
+![Setup done](docs/setup-done.png)
 
 ## Use
 - **Hotkey:** default `Ctrl+Shift+Space`. Hold it to talk, or set `"mode": "toggle"` to press once to start and again to stop.

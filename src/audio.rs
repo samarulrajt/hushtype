@@ -8,6 +8,12 @@ use std::sync::{Arc, Mutex};
 
 pub const TARGET_RATE: u32 = 16_000;
 
+/// Name of the default microphone, for display.
+pub fn input_device_name() -> Option<String> {
+    let device = cpal::default_host().default_input_device()?;
+    device.description().ok().map(|d| d.name().to_string())
+}
+
 /// Records from the default input device while alive. Must stay on the thread that created it.
 pub struct Recorder {
     stream: cpal::Stream,
