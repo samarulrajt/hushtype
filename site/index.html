@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hushtype — watch any film in spoken Tamil</title>
+<meta name="description" content="Subtitles in everyday spoken Tamil on any video: Korean dramas, anime, Hollywood, Malayalam films. Even when the site has no Tamil. Runs on your Mac, offline.">
+<link rel="icon" href="icon.png">
+<meta property="og:title" content="Watch any film in spoken Tamil">
+<meta property="og:description" content="Subtitles the way your family talks, on any video site. Runs on your Mac, offline.">
+<meta property="og:image" content="icon.png">
+<style>
+  :root {
+    --bg: #0d0f14; --panel: #161a22; --line: #262c38; --text: #eef1f6; --muted: #9aa3b2;
+    --accent: #f5b84b; --accent-ink: #1b1406; --good: #7fd6a4; --bad: #f08c8c;
+    --tamil: "Noto Sans Tamil", "Tamil Sangam MN", "Tamil MN", "Nirmala UI", "Latha", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, var(--tamil); }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .ta { font-family: var(--tamil); }
+
+  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; text-decoration: none; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .nav a { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: 15px; }
+  .nav a:hover { color: var(--text); }
+
+  .hero { display: grid; grid-template-columns: 1fr 1.1fr; gap: 48px; align-items: center; padding: 40px 0 64px; }
+  h1 { font-size: 52px; line-height: 1.08; margin: 0 0 14px; letter-spacing: -0.02em; }
+  .tagline-ta { font-size: 24px; color: var(--accent); margin: 0 0 18px; }
+  .lead { color: var(--muted); font-size: 19px; margin: 0 0 28px; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .hero > *, .row > *, .steps > *, .why > *, .price > * { min-width: 0; }
+  body { overflow-wrap: anywhere; }
+  .btn { display: inline-block; padding: 14px 20px; white-space: nowrap; border-radius: 12px; font-weight: 650; text-decoration: none; font-size: 17px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  .fine { color: var(--muted); font-size: 14px; margin-top: 14px; }
+
+  /* The picture: a video frame with a subtitle line in spoken Tamil. */
+  .frame { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+    background:
+      radial-gradient(ellipse at 30% 35%, rgba(255,170,90,.35), transparent 55%),
+      radial-gradient(ellipse at 75% 60%, rgba(70,120,255,.30), transparent 60%),
+      linear-gradient(160deg, #2a1f2e, #10131c 70%); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .frame .figure { position: absolute; bottom: 0; width: 26%; height: 70%; border-radius: 45% 45% 0 0; background: linear-gradient(#0b0d12, #050608); opacity: .9; }
+  .frame .f1 { left: 18%; } .frame .f2 { right: 16%; height: 62%; width: 22%; }
+  .frame .bar { position: absolute; left: 4%; right: 4%; bottom: 4%; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); }
+  .frame .bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 38%; background: #e5484d; border-radius: 2px; }
+  .frame .subs { position: absolute; left: 6%; right: 6%; bottom: 12%; text-align: center; }
+  .frame .line { display: inline-block; font-family: var(--tamil); font-weight: 600; font-size: clamp(16px, 2.3vw, 26px); color: #fff;
+    text-shadow: 0 0 4px #000, 0 0 2px #000, 1px 1px 3px #000; }
+  .frame .orig { display: block; margin-top: 4px; color: #d6d6d6; font-size: clamp(11px, 1.3vw, 15px); text-shadow: 0 0 3px #000; }
+  .frame .chip { position: absolute; top: 4%; left: 4%; background: rgba(15,15,15,.75); border-radius: 999px; padding: 5px 12px; font-size: 13px; color: #fff; }
+
+  section { padding: 64px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 34px; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 32px; font-size: 18px; }
+
+  .compare { display: grid; gap: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .cell small { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+  .cell.formal small { color: var(--bad); } .cell.spoken small { color: var(--good); }
+  .cell .ta { font-size: 18px; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 16px; }
+
+  .steps, .why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  .card .n { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 19px; }
+  .card p { margin: 0; color: var(--muted); font-size: 16px; }
+  .why { grid-template-columns: repeat(2, 1fr); }
+
+  .sites { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .sites span { border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; color: var(--muted); font-size: 15px; }
+
+  .price { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  .price .card { padding: 28px; }
+  .amount { font-size: 46px; font-weight: 750; margin: 4px 0; }
+  .amount small { font-size: 17px; color: var(--muted); font-weight: 500; }
+  ul.ticks { list-style: none; padding: 0; margin: 16px 0 22px; }
+  ul.ticks li { padding-left: 26px; position: relative; margin: 8px 0; color: var(--text); }
+  ul.ticks li::before { content: "✓"; position: absolute; left: 0; color: var(--good); font-weight: 700; }
+  ul.ticks.req li::before { content: "•"; color: var(--muted); }
+
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin: 10px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 10px 0 2px; }
+
+  footer { padding: 36px 0 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+
+  @media (max-width: 860px) {
+    .hero, .price { grid-template-columns: 1fr; }
+    h1 { font-size: 36px; }
+    .tagline-ta { font-size: 20px; }
+    h2 { font-size: 27px; }
+    .row, .steps, .why { grid-template-columns: 1fr; }
+    .nav { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="#"><img src="icon.png" alt="">Hushtype</a>
+    <nav class="nav"><a href="#how">How it works</a><a href="#price">Price</a><a href="#faq">Questions</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Watch any film in spoken Tamil.</h1>
+      <p class="tagline-ta ta">எந்தப் படமா இருந்தாலும், நம்ம பேச்சுத் தமிழ்ல.</p>
+      <p class="lead">Korean dramas, anime, Hollywood, Malayalam films: Hushtype shows subtitles in everyday Tamil, the way your family talks. Even when the site has no Tamil subtitles at all.</p>
+      <div class="cta">
+        <!-- PRICE: one place to change it, here and in the Price section. -->
+        <a class="btn primary" href="https://ideatoreels.gumroad.com/l/fqvil?wanted=true">Get Hushtype for Mac · $29</a>
+        <a class="btn ghost" href="#how">See how it works</a>
+      </div>
+      <p class="fine">One-time price. Runs on your Mac; nothing you watch leaves your computer.</p>
+    </div>
+    <div class="frame" role="img" aria-label="A film scene with a subtitle in spoken Tamil">
+      <div class="figure f1"></div><div class="figure f2"></div>
+      <div class="chip">Hushtype · Tamil</div>
+      <div class="subs">
+        <span class="line">சும்மா இரு, எல்லாமே நல்லா நடக்கும்.</span>
+        <span class="orig">Take it easy, everything is going to be fine.</span>
+      </div>
+      <div class="bar"></div>
+    </div>
+  </div>
+
+  <section id="spoken">
+    <h2>Subtitles that sound like people, not textbooks</h2>
+    <p class="sub">Most translators give you formal written Tamil. Hushtype writes the way you speak with friends and family, and keeps the English words everyone actually says.</p>
+    <div class="compare">
+      <div class="row">
+        <div class="cell"><small>In the film</small>She's my best friend, I can't lose her.</div>
+        <div class="cell formal"><small>Usual translation</small><span class="ta">அவள் என் சிறந்த நண்பர், நான் அவளை இழக்க முடியாது.</span></div>
+        <div class="cell spoken"><small>Hushtype</small><span class="ta">அவள் என்னோட பெஸ்ட் ஃப்ரெண்ட், நான் அவளை இழக்க முடியாது.</span></div>
+      </div>
+      <div class="row">
+        <div class="cell"><small>In the film</small>How much does this cost?</div>
+        <div class="cell formal"><small>Usual translation</small><span class="ta">இது எவ்வளவு செலவாகும்?</span></div>
+        <div class="cell spoken"><small>Hushtype</small><span class="ta">இதுக்கு என்ன விலை?</span></div>
+      </div>
+      <div class="row">
+        <div class="cell"><small>In the film</small>Take it easy, everything is going to be fine.</div>
+        <div class="cell formal"><small>Usual translation</small><span class="ta">எல்லாமே சரியாக இருக்கும்.</span></div>
+        <div class="cell spoken"><small>Hushtype</small><span class="ta">சும்மா இரு, எல்லாமே நல்லா நடக்கும்.</span></div>
+      </div>
+    </div>
+    <p class="note">Real output from our tests. "Usual translation" is a standard offline translation model. Translations are good, not perfect, and getting better with every update.</p>
+  </section>
+
+  <section id="how">
+    <h2>Press play. That's it.</h2>
+    <p class="sub">Set it up once; after that it just works whenever a video plays.</p>
+    <div class="steps">
+      <div class="card"><div class="n">1</div><h3>Install</h3><p>Install the Hushtype app on your Mac and add the Hushtype extension to Chrome.</p></div>
+      <div class="card"><div class="n">2</div><h3>Choose Tamil</h3><p>Pick Tamil (or one of 30 languages) in the extension.</p></div>
+      <div class="card"><div class="n">3</div><h3>Play anything</h3><p>Subtitles appear on the video, in your language. If the video has subtitles, they're translated ahead so every line is on time. If it has none, Hushtype listens and translates as people speak.</p></div>
+    </div>
+    <div class="sites">
+      <span>YouTube</span><span>Netflix</span><span>Prime Video</span><span>Hotstar</span><span>Any site with a video player</span>
+    </div>
+    <p class="note">Hushtype is independent and not affiliated with any of these services. Some protected streams block listening; when a site sends subtitles, Hushtype uses those instead.</p>
+  </section>
+
+  <section id="why">
+    <h2>Why people use it</h2>
+    <p class="sub">Made for the way Tamil families actually watch.</p>
+    <div class="why">
+      <div class="card"><h3>For your parents</h3><p>Watch an English or Korean show together, without anyone reading English subtitles out loud.</p></div>
+      <div class="card"><h3>For the shows Tamil never reaches</h3><p>K-dramas, anime and world cinema rarely come with Tamil subtitles. Now they do.</p></div>
+      <div class="card"><h3>Private by design</h3><p>Everything happens on your Mac. No account, no cloud, nothing you watch is uploaded or saved.</p></div>
+      <div class="card"><h3>Works offline</h3><p>After the one-time setup, translation needs no internet connection.</p></div>
+    </div>
+  </section>
+
+  <section id="price">
+    <div class="price">
+      <div>
+        <h2>One price. Yours to keep.</h2>
+        <p class="sub">No subscription. Try it free first: the app works fully during the free trial.</p>
+        <ul class="ticks req">
+          <li>Mac with Apple silicon (M1 or newer), macOS 12 or later</li>
+          <li>16 GB of memory recommended</li>
+          <li>Google Chrome</li>
+          <li>About 4 GB of free space for the offline models (downloaded once)</li>
+        </ul>
+        <p class="note">Windows version in progress. <a href="https://ideatoreels.gumroad.com/">Follow us on Gumroad</a> to hear when it's ready.</p>
+      </div>
+      <div class="card">
+        <div>Hushtype for Mac</div>
+        <div class="amount">$29 <small>one-time</small></div>
+        <ul class="ticks">
+          <li>Subtitles in spoken Tamil on any video site</li>
+          <li>29 more languages, including Hindi, Telugu, Malayalam, Kannada</li>
+          <li>Works even on videos without subtitles</li>
+          <li>Offline and private</li>
+          <li>Free updates</li>
+        </ul>
+        <a class="btn primary" href="https://ideatoreels.gumroad.com/l/fqvil?wanted=true">Get Hushtype</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <details><summary>Does it download or record the film?</summary><p>No. Hushtype only reads the subtitles the site already sends to your browser, or listens to the sound while it plays, and shows the translation on top of the video. Nothing is copied or saved.</p></details>
+    <details><summary>How good is the Tamil?</summary><p>Most lines read naturally, as spoken Tamil. Some lines come out slightly off, the way any machine translation does. We test every update on real film dialogue and keep improving it.</p></details>
+    <details><summary>Do I need the internet?</summary><p>Only once, to download the app and its offline models. After that, translation works without a connection.</p></details>
+    <details><summary>Which languages?</summary><p>30 languages. Everyday spoken style is tuned for Tamil first; other languages use natural standard style for now.</p></details>
+    <details><summary>Is there a free trial?</summary><p>Yes. Install it and use it fully during the trial, then buy a license key if you want to keep it.</p></details>
+    <details><summary>Windows, phone or TV?</summary><p>Mac and Chrome today. Windows is in progress. Follow us on Gumroad to hear first.</p></details>
+  </section>
+</div>
+<footer>
+  <div class="wrap">© 2026 Hushtype · Translation runs on your computer. Hushtype is not affiliated with YouTube, Netflix, Amazon Prime Video or Disney+ Hotstar.</div>
+</footer>
+<script>
+  // Which ad brought this visitor (?src=reel1): pass it on to Gumroad as utm_source, so sales can
+  // be traced back to the ad.
+  const src = new URLSearchParams(location.search).get('src');
+  if (src && /^[\w-]{1,40}$/.test(src)) {
+    for (const a of document.querySelectorAll('a[href*="gumroad.com/l/"]')) {
+      const u = new URL(a.href);
+      u.searchParams.set('utm_source', src);
+      a.href = u.toString();
+    }
+  }
+</script>
+</body>
+</html>
