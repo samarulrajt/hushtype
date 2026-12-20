@@ -99,6 +99,11 @@ translates the lines offline, ahead of the playback position, into everyday spok
 (Tamil) or formal style. When the site's own subtitles are on, each translated line appears the
 moment the site shows that line, and the site's own subtitle is hidden.
 
+When a video has no subtitles at all (or **Subtitles from → Always listen to the audio** is
+chosen), the extension asks the app to listen instead (`POST /listen`): the app hears what the
+computer plays and the extension shows it translated, a quick draft about a second after it's
+said, then the finished line.
+
 1. Keep Hushtype running (it does the translating; nothing leaves the computer).
 2. Chrome → `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the `extension` folder.
 3. Click the extension's icon and choose a language. Play a video with the player's English
@@ -106,3 +111,21 @@ moment the site shows that line, and the site's own subtitle is hidden.
 
 The app serves translations on `127.0.0.1:47321`, and only to the extension: web pages and other hosts get 403.
 Tests: `node extension/test.js`.
+
+### The translator
+
+Translation runs on Gemma 3 4B (`src/gemma.rs`, 2.5 GB download the first time), on the Mac's
+graphics chip: about a second per line. It is told to write the way people talk (for Tamil:
+பேச்சு தமிழ், with the English words people really say kept in English) and shown a few worked
+examples. Those instructions are read once per language and the model's state after them is kept,
+so each line costs only its own words. `src/gemma3.rs` is our copy of candle's Gemma 3 with two
+fixes (continuing after the saved state, and the model's position scaling, without which it lost
+track of the instructions and repeated words).
+
+On 24 test lines (film dialogue and everyday YouTube talk) it got the meaning right on about 15,
+against about 9 for the previous translator (MADLAD-400), and reads as spoken Tamil. Try it:
+`cargo run --release --example gemma -- <model.gguf> <tokenizer.json> ta lines.txt`.
+
+Gemma is provided under and subject to the Gemma Terms of Use found at
+https://ai.google.dev/gemma/terms, including its Prohibited Use Policy
+(https://ai.google.dev/gemma/prohibited_use_policy).

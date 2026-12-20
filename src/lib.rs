@@ -2,6 +2,8 @@
 pub mod audio;
 pub mod config;
 pub mod engine;
+pub mod gemma;
+pub mod gemma3;
 pub mod history;
 pub mod license;
 pub mod live;

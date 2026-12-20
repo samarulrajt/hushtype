@@ -61,6 +61,16 @@ fn main() -> anyhow::Result<()> {
     let pcm: Vec<f32> = r.samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
     let m = models::find(model).expect("model");
     let engine = Engine::load(&models::ensure(&config::models_dir()?, m, |_, _| {})?)?;
+    // GEMMA_FIRST=1: load the Gemma translator and translate a line first, as the app does, to
+    // check the two models share the graphics chip without harm.
+    let _gemma = if std::env::var("GEMMA_FIRST").is_ok() {
+        let d = config::models_dir()?;
+        let mut g = hushtype::gemma::Gemma::load(&d.join(hushtype::gemma::MODEL.file), &d.join(hushtype::gemma::TOKENIZER.file))?;
+        eprintln!("gemma: {}", g.translate("Where were you last night?", "ta", "Tamil", true)?);
+        Some(g)
+    } else {
+        None
+    };
 
     let fast = match std::env::var("DRAFT").ok() {
         Some(id) => Some(Engine::load(&models::ensure(&config::models_dir()?, models::find(&id).expect("draft model"), |_, _| {})?)?),

@@ -13,7 +13,7 @@
 //!                  it stops a few seconds after the calls stop.
 
 use crate::subtitles::{self, SubMsg};
-use hushtype::{config, license, models, translate};
+use hushtype::{config, gemma, license, models, translate};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -33,12 +33,13 @@ enum Tr {
     Idle,
     Downloading(u64),
     Loading,
-    Ready(Box<translate::Translator>),
+    Ready(Box<gemma::Gemma>),
     Failed(String),
 }
 
 static TR: LazyLock<Mutex<Tr>> = LazyLock::new(|| Mutex::new(Tr::Idle));
-static CACHE: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(Default::default);
+/// (language, spoken style, English line) → translation.
+static CACHE: LazyLock<Mutex<HashMap<(String, bool, String), String>>> = LazyLock::new(Default::default);
 
 /// Start the service on its own thread. Logs and gives up if the port is taken.
 pub fn start() {
@@ -75,8 +76,8 @@ pub fn ensure_translator(progress: impl Fn(&str)) -> Result<(), String> {
         let msg = match &*TR.lock().unwrap() {
             Tr::Ready(_) => return Ok(()),
             Tr::Failed(e) => return Err(format!("Could not load the translator: {e}")),
-            Tr::Downloading(p) => format!("Downloading the translation model… {p}% of {} MB (one time)", translate::MODEL.size_mb),
-            Tr::Loading | Tr::Idle => "Loading the translation model…".to_string(),
+            Tr::Downloading(p) => format!("Downloading the translation model… {p}% of {} MB (one time)", gemma::MODEL.size_mb),
+            Tr::Loading | Tr::Idle => "Getting the translator ready… (the very first time takes about a minute)".to_string(),
         };
         if msg != last {
             progress(&msg);
@@ -88,14 +89,15 @@ pub fn ensure_translator(progress: impl Fn(&str)) -> Result<(), String> {
 
 /// Translate one line (cached). None while the translator isn't loaded.
 pub fn translate_line(line: &str, to: &str, spoken: bool) -> Option<String> {
-    let key = (to.to_string(), line.to_string());
+    let key = (to.to_string(), spoken, line.to_string());
     let cached = CACHE.lock().unwrap().get(&key).cloned();
     let text = match cached {
         Some(c) => c,
         None => {
             let mut tr = TR.lock().unwrap();
             let Tr::Ready(t) = &mut *tr else { return None };
-            let text = t.translate(line, to).unwrap_or_else(|e| {
+            let name = translate::language_name(to).unwrap_or("English");
+            let text = t.translate(line, to, name, spoken).unwrap_or_else(|e| {
                 eprintln!("translate: {e:#}");
                 String::new()
             });
@@ -109,16 +111,24 @@ pub fn translate_line(line: &str, to: &str, spoken: bool) -> Option<String> {
 
 /// Download (first time) and load the translator, updating the state as it goes.
 fn load() {
-    let result = (|| -> anyhow::Result<translate::Translator> {
+    let result = (|| -> anyhow::Result<gemma::Gemma> {
         let dir = config::models_dir()?;
-        let weights = models::ensure(&dir, &translate::MODEL, |done, total| {
+        let vocab = models::ensure(&dir, &gemma::TOKENIZER, |_, _| {})?;
+        let weights = models::ensure(&dir, &gemma::MODEL, |done, total| {
             if total > 0 {
                 *TR.lock().unwrap() = Tr::Downloading(done * 100 / total);
             }
         })?;
-        let vocab = models::ensure(&dir, &translate::TOKENIZER, |_, _| {})?;
         *TR.lock().unwrap() = Tr::Loading;
-        translate::Translator::load(&weights, &vocab)
+        let mut g = gemma::Gemma::load(&weights, &vocab)?;
+        // The first line is slow (the graphics chip prepares, the instructions are read): do it now
+        // for the language the viewer uses, so their first subtitle isn't late.
+        let started = Instant::now();
+        let lang = config::Config::load().map(|c| c.subtitle_language).unwrap_or_default();
+        let lang = if translate::language_name(&lang).is_some() { lang } else { "ta".to_string() };
+        g.translate("Hello.", &lang, translate::language_name(&lang).unwrap_or("Tamil"), true)?;
+        eprintln!("translator ready ({lang} warmed up in {:.1}s)", started.elapsed().as_secs_f32());
+        Ok(g)
     })();
     *TR.lock().unwrap() = match result {
         Ok(t) => Tr::Ready(Box::new(t)),
@@ -132,7 +142,7 @@ fn load() {
 fn translator_state(tr: &Tr) -> Value {
     match tr {
         Tr::Idle => json!({"translator": "idle"}),
-        Tr::Downloading(p) => json!({"translator": "downloading", "pct": p, "size_mb": translate::MODEL.size_mb}),
+        Tr::Downloading(p) => json!({"translator": "downloading", "pct": p, "size_mb": gemma::MODEL.size_mb}),
         Tr::Loading => json!({"translator": "loading"}),
         Tr::Ready(_) => json!({"translator": "ready"}),
         Tr::Failed(e) => json!({"translator": "failed", "error": e}),

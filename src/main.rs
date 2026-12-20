@@ -171,6 +171,7 @@ fn main() {
                     .build()
                     .map_err(|e| eprintln!("tray: {e}"))
                     .ok();
+                no_app_nap();
                 bridge::start();
                 pill = pill::Pill::new(target).map_err(|e| eprintln!("pill: {e:#}")).ok();
                 if std::env::var_os("HUSHTYPE_DEMO").is_some() {
@@ -549,6 +550,25 @@ fn main() {
             ControlFlow::Wait
         };
     });
+}
+
+/// Hushtype works in the background with no window, so macOS "App Nap" would throttle it: the
+/// translator then took minutes to get ready and seconds per line, and listening fell behind.
+/// Tell macOS this is work the user asked for (Info.plist's NSAppSleepDisabled only applies when
+/// macOS launches the app itself). The computer can still sleep when idle.
+fn no_app_nap() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        // NSActivityUserInitiatedAllowingIdleSystemSleep
+        const OPTIONS: u64 = 0x00FF_FFFF & !(1u64 << 20);
+        let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+        let reason: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c"Live subtitles and dictation".as_ptr()];
+        let token: *mut AnyObject = msg_send![info, beginActivityWithOptions: OPTIONS, reason: reason];
+        // Keep the activity for the app's whole life.
+        let _: *mut AnyObject = msg_send![token, retain];
+    }
 }
 
 fn open_setup(target: &tao::event_loop::EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<webwin::WebWindow> {

@@ -245,7 +245,7 @@ function render() {
   sl.value = cfg.subtitle_language || 'en';
   $('sub-lang-help').textContent = ['en', 'original'].includes(sl.value)
     ? 'Whatever language the video speaks, subtitles appear in this one.'
-    : 'Uses the offline translator (1.6 GB download the first time). Lines appear about a second later than English.';
+    : 'Uses the offline translator (2.5 GB download the first time). Lines appear about a second later than English.';
   $('show_pill').checked = !!cfg.show_pill;
   $('keep_history').checked = !!cfg.keep_history;
   const v = $('vocab'); v.innerHTML = '';

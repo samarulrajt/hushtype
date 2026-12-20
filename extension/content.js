@@ -311,7 +311,7 @@
         }
         if (r.status === 202) {
           const b = r.body || {};
-          chip(b.translator === 'downloading' ? `Hushtype is downloading the translator (one time)… ${b.pct || 0}%` : 'Hushtype is loading the translator…', 3000);
+          chip(b.translator === 'downloading' ? `Hushtype is downloading the translator (one time)… ${b.pct || 0}%` : 'Hushtype is getting the translator ready (the very first time takes about a minute)…', 3000);
           await sleep(1500);
           continue;
         }
