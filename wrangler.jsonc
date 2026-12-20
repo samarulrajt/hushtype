@@ -1,0 +1,11 @@
+{
+  
+  "name": "hushtype",
+  "compatibility_date": "2026-12-16",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "site"
+  }
+}
