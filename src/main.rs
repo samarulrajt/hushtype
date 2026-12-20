@@ -552,7 +552,7 @@ fn main() {
     });
 }
 
-/// Hushtype works in the background with no window, so macOS "App Nap" would throttle it: the
+/// Hushtype works in the background with no window, so macOS "App Nap" (and Windows power throttling) would throttle it: the
 /// translator then took minutes to get ready and seconds per line, and listening fell behind.
 /// Tell macOS this is work the user asked for (Info.plist's NSAppSleepDisabled only applies when
 /// macOS launches the app itself). The computer can still sleep when idle.
@@ -568,6 +568,26 @@ fn no_app_nap() {
         let token: *mut AnyObject = msg_send![info, beginActivityWithOptions: OPTIONS, reason: reason];
         // Keep the activity for the app's whole life.
         let _: *mut AnyObject = msg_send![token, retain];
+    }
+    // Windows 11 does the same to background apps ("power throttling" / Efficiency mode): opt out
+    // of execution-speed throttling so translation and listening keep up.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        };
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: 0,
+        };
+        SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            &state as *const _ as *const _,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
     }
 }
 

@@ -14,11 +14,17 @@ pub struct SystemAudio(hushtype::audio::Recorder);
 impl SystemAudio {
     pub fn start(level: Arc<AtomicU32>) -> Result<Self> {
         hushtype::audio::Recorder::loopback(level).map(Self).map_err(|e| {
-            anyhow::anyhow!(
+            #[cfg(target_os = "macos")]
+            return anyhow::anyhow!(
                 "Hushtype needs permission to hear your computer's sound. Turn on Hushtype under \
                  System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only, \
                  then start subtitles again. ({e:#})"
-            )
+            );
+            #[cfg(windows)]
+            return anyhow::anyhow!(
+                "Hushtype couldn't hear your computer's sound. Check that speakers or headphones are connected \
+                 and chosen as the output in Windows Sound settings, then start subtitles again. ({e:#})"
+            );
         })
     }
     pub fn take(&self) -> Vec<f32> {
